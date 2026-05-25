@@ -15,11 +15,11 @@ export const Route = createFileRoute("/")({
   component: Index,
   head: () => ({
     meta: [
-      { title: "EcoSalud — Reserva tu turno de ecografía" },
+      { title: "Sanatorio Del Rosario — Reserva tu turno de ecografía" },
       {
         name: "description",
         content:
-          "Reservá tu turno de ecografía online de forma rápida, simple y segura. Atención amable y profesional.",
+          "Reservá tu turno de ecografía online de forma rápida, simple y segura en Sanatorio Del Rosario.",
       },
     ],
   }),
@@ -66,8 +66,8 @@ function Index() {
               <Stethoscope className="size-5 text-primary-foreground" strokeWidth={2.2} />
             </div>
             <div className="leading-tight">
-              <p className="font-semibold text-foreground text-base">EcoSalud</p>
-              <p className="text-[11px] text-muted-foreground">Centro de Ecografía</p>
+              <p className="font-semibold text-foreground text-base">Sanatorio Del Rosario</p>
+              <p className="text-[11px] text-muted-foreground">Centro de Ecografía - Alderete Agustin</p>
             </div>
           </div>
           <button
@@ -127,13 +127,13 @@ function Index() {
             {
               icon: Clock,
               title: "Confirmación al instante",
-              desc: "Recibís tu turno por mensaje al confirmar.",
+              desc: "Tu turno en cuestión de segundos",
               tint: "bg-sky/40",
             },
             {
               icon: Sparkles,
               title: "Atención cálida",
-              desc: "Equipo profesional listo para acompañarte.",
+              desc: "Atención profesional y personalizada ",
               tint: "bg-lime-soft/60",
             },
           ].map(({ icon: Icon, title, desc, tint }) => (
@@ -273,7 +273,7 @@ function Index() {
 
       <footer className="border-t border-border">
         <div className="mx-auto max-w-5xl px-5 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground">
-          <p>© {new Date().getFullYear()} EcoSalud · Centro de Ecografía</p>
+          <p>© {new Date().getFullYear()} Sanatorio Del Rosario · Centro de Ecografía - Alderete Agustin</p>
           <p>Atención de lunes a sábado</p>
         </div>
       </footer>
