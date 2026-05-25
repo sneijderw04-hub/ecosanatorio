@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CalendarCheck,
   Clock,
@@ -25,20 +25,49 @@ export const Route = createFileRoute("/")({
   }),
 });
 
-const TIME_SLOTS: { time: string; status: "free" | "busy" }[] = [
-  { time: "09:00", status: "free" },
-  { time: "09:30", status: "busy" },
-  { time: "10:00", status: "free" },
-  { time: "10:30", status: "free" },
-  { time: "11:00", status: "busy" },
-  { time: "11:30", status: "free" },
-  { time: "12:00", status: "free" },
-  { time: "14:00", status: "busy" },
-  { time: "14:30", status: "free" },
-  { time: "15:00", status: "free" },
-  { time: "15:30", status: "free" },
-  { time: "16:00", status: "busy" },
-];
+// Horarios: miércoles y viernes, 10:00 a 13:00, cada 20 min (excl. 13:00)
+const TIME_SLOTS: string[] = (() => {
+  const out: string[] = [];
+  for (let m = 10 * 60; m < 13 * 60; m += 20) {
+    const h = Math.floor(m / 60);
+    const min = m % 60;
+    out.push(`${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`);
+  }
+  return out;
+})();
+
+const ALLOWED_WEEKDAYS = [3, 5]; // miércoles, viernes
+const STORAGE_KEY = "ecosalud_reservas_v1";
+
+function parseLocalDate(value: string): Date | null {
+  if (!value) return null;
+  const [y, m, d] = value.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d);
+}
+
+function isAllowedDate(value: string): boolean {
+  const d = parseLocalDate(value);
+  if (!d) return false;
+  return ALLOWED_WEEKDAYS.includes(d.getDay());
+}
+
+function getReservations(): Record<string, string[]> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function saveReservation(date: string, time: string) {
+  const all = getReservations();
+  const set = new Set(all[date] || []);
+  set.add(time);
+  all[date] = Array.from(set);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+}
 
 const STUDY_TYPES = [
   "Ecografía abdominal",
@@ -51,10 +80,33 @@ const STUDY_TYPES = [
 
 function Index() {
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+  const [date, setDate] = useState<string>("");
+  const [reservations, setReservations] = useState<Record<string, string[]>>({});
+  const [justBooked, setJustBooked] = useState<string | null>(null);
+
+  useEffect(() => {
+    setReservations(getReservations());
+  }, []);
+
+  const dateValid = date ? isAllowedDate(date) : true;
+  const bookedForDate = useMemo(
+    () => new Set(reservations[date] || []),
+    [reservations, date],
+  );
+
+  const handleConfirm = () => {
+    if (!date || !selectedSlot || !isAllowedDate(date)) return;
+    if (bookedForDate.has(selectedSlot)) return;
+    saveReservation(date, selectedSlot);
+    setReservations(getReservations());
+    setJustBooked(`${date} ${selectedSlot}`);
+    setSelectedSlot(null);
+  };
 
   const scrollToForm = () => {
     document.getElementById("reservar")?.scrollIntoView({ behavior: "smooth" });
   };
+
 
   return (
     <div className="min-h-screen bg-white">
@@ -213,12 +265,23 @@ function Index() {
               </legend>
 
               <div className="mt-2">
-                <Field label="Fecha" icon={CalendarCheck}>
+                <Field label="Fecha (miércoles o viernes)" icon={CalendarCheck}>
                   <input
                     type="date"
+                    value={date}
+                    onChange={(e) => {
+                      setDate(e.target.value);
+                      setSelectedSlot(null);
+                      setJustBooked(null);
+                    }}
                     className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
                   />
                 </Field>
+                {date && !dateValid && (
+                  <p className="mt-2 text-xs text-busy-foreground">
+                    Solo atendemos miércoles y viernes. Elegí otra fecha.
+                  </p>
+                )}
               </div>
 
               <div className="mt-5">
@@ -226,32 +289,35 @@ function Index() {
                   Horarios disponibles
                 </p>
                 <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-                  {TIME_SLOTS.map((slot) => {
-                    const isBusy = slot.status === "busy";
-                    const isActive = selectedSlot === slot.time;
+                  {TIME_SLOTS.map((time) => {
+                    const isBusy = bookedForDate.has(time);
+                    const isActive = selectedSlot === time;
+                    const disabled = isBusy || !date || !dateValid;
                     return (
                       <button
-                        key={slot.time}
+                        key={time}
                         type="button"
-                        disabled={isBusy}
-                        onClick={() => setSelectedSlot(slot.time)}
+                        disabled={disabled}
+                        onClick={() => setSelectedSlot(time)}
                         className={[
                           "rounded-xl px-2 py-2.5 text-sm font-medium transition border",
                           isBusy
                             ? "bg-busy/30 text-busy-foreground/70 border-transparent line-through cursor-not-allowed"
                             : isActive
-                            ? "bg-primary text-primary-foreground border-primary shadow-soft"
-                            : "bg-white text-foreground border-border hover:border-primary hover:bg-mint/20",
+                            ? "bg-sky/60 text-sky-foreground border-sky shadow-soft"
+                            : !date || !dateValid
+                            ? "bg-muted text-muted-foreground border-border cursor-not-allowed"
+                            : "bg-mint/30 text-foreground border-mint hover:bg-mint/50",
                         ].join(" ")}
                       >
-                        {slot.time}
+                        {time}
                       </button>
                     );
                   })}
                 </div>
                 <div className="mt-4 flex flex-wrap gap-4 text-xs text-muted-foreground">
-                  <Legend swatch="bg-white border border-border" label="Disponible" />
-                  <Legend swatch="bg-primary" label="Seleccionado" />
+                  <Legend swatch="bg-mint/40 border border-mint" label="Disponible" />
+                  <Legend swatch="bg-sky/60 border border-sky" label="Seleccionado" />
                   <Legend swatch="bg-busy/30" label="Ocupado" />
                 </div>
               </div>
@@ -259,17 +325,26 @@ function Index() {
 
             <button
               type="button"
-              className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-primary text-primary-foreground px-6 py-3.5 text-base font-semibold shadow-soft hover:brightness-105 transition"
+              onClick={handleConfirm}
+              disabled={!date || !dateValid || !selectedSlot}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-primary text-primary-foreground px-6 py-3.5 text-base font-semibold shadow-soft hover:brightness-105 transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <CalendarCheck className="size-5" />
               Confirmar turno
             </button>
-            <p className="text-center text-xs text-muted-foreground">
-              Al confirmar recibirás un mensaje con los detalles.
-            </p>
+            {justBooked ? (
+              <p className="text-center text-xs text-mint-foreground">
+                ¡Turno reservado para {justBooked}!
+              </p>
+            ) : (
+              <p className="text-center text-xs text-muted-foreground">
+                Al confirmar recibirás un mensaje con los detalles.
+              </p>
+            )}
           </div>
         </div>
       </section>
+
 
       <footer className="border-t border-border">
         <div className="mx-auto max-w-5xl px-5 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground">
