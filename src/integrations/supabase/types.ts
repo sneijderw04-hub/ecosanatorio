@@ -14,16 +14,155 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      blocked_dates: {
+        Row: {
+          created_at: string
+          date: string
+          id: string
+          reason: string
+        }
+        Insert: {
+          created_at?: string
+          date: string
+          id?: string
+          reason?: string
+        }
+        Update: {
+          created_at?: string
+          date?: string
+          id?: string
+          reason?: string
+        }
+        Relationships: []
+      }
+      reservations: {
+        Row: {
+          created_at: string
+          date: string
+          id: string
+          patient_email: string
+          patient_name: string
+          slot_time: string
+          status: string
+          study_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          date: string
+          id?: string
+          patient_email: string
+          patient_name: string
+          slot_time: string
+          status?: string
+          study_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          date?: string
+          id?: string
+          patient_email?: string
+          patient_name?: string
+          slot_time?: string
+          status?: string
+          study_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reservations_study_id_fkey"
+            columns: ["study_id"]
+            isOneToOne: false
+            referencedRelation: "study_types"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      study_types: {
+        Row: {
+          active: boolean
+          created_at: string
+          id: string
+          name: string
+          preparation: string
+          sort_order: number
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          name: string
+          preparation?: string
+          sort_order?: number
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          name?: string
+          preparation?: string
+          sort_order?: number
+        }
+        Relationships: []
+      }
+      user_roles: {
+        Row: {
+          created_at: string
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
+      weekly_schedule: {
+        Row: {
+          active: boolean
+          end_time: string
+          interval_minutes: number
+          start_time: string
+          weekday: number
+        }
+        Insert: {
+          active?: boolean
+          end_time: string
+          interval_minutes?: number
+          start_time: string
+          weekday: number
+        }
+        Update: {
+          active?: boolean
+          end_time?: string
+          interval_minutes?: number
+          start_time?: string
+          weekday?: number
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "admin"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -150,6 +289,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["admin"],
+    },
   },
 } as const
