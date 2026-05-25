@@ -1,0 +1,570 @@
+import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { supabase } from "@/integrations/supabase/client";
+import { toast } from "sonner";
+import {
+  CalendarCheck,
+  Trash2,
+  Plus,
+  Stethoscope,
+  LogOut,
+  ShieldAlert,
+  Edit2,
+  Save,
+  X,
+  Ban,
+} from "lucide-react";
+import {
+  adminAddBlockedDate,
+  adminCancelReservation,
+  adminDeleteStudy,
+  adminListBlockedDates,
+  adminListReservations,
+  adminListSchedule,
+  adminListStudies,
+  adminRemoveBlockedDate,
+  adminUpsertSchedule,
+  adminUpsertStudy,
+  adminWhoAmI,
+} from "@/lib/booking.functions";
+
+export const Route = createFileRoute("/_authenticated/admin")({
+  component: AdminPage,
+  head: () => ({
+    meta: [
+      { title: "Panel administrativo — Sanatorio Del Rosario" },
+      { name: "robots", content: "noindex,nofollow" },
+    ],
+  }),
+});
+
+const DAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+type Tab = "reservas" | "estudios" | "horarios" | "bloqueadas";
+
+function AdminPage() {
+  const navigate = useNavigate();
+  const whoAmIFn = useServerFn(adminWhoAmI);
+  const meQ = useQuery({ queryKey: ["whoami"], queryFn: () => whoAmIFn() });
+  const [tab, setTab] = useState<Tab>("reservas");
+
+  const logout = async () => {
+    await supabase.auth.signOut();
+    navigate({ to: "/login" });
+  };
+
+  if (meQ.isLoading) {
+    return <div className="min-h-screen flex items-center justify-center text-muted-foreground">Cargando…</div>;
+  }
+
+  if (!meQ.data?.isAdmin) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-5">
+        <div className="max-w-md text-center rounded-3xl border border-border p-8 shadow-soft">
+          <ShieldAlert className="size-10 mx-auto text-busy-foreground" />
+          <h1 className="mt-4 text-xl font-semibold">Acceso denegado</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Tu cuenta no tiene permisos de administrador.
+          </p>
+          <button
+            onClick={logout}
+            className="mt-5 inline-flex items-center gap-2 rounded-full bg-primary text-primary-foreground px-4 py-2 text-sm"
+          >
+            <LogOut className="size-4" /> Cerrar sesión
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-white">
+      <header className="sticky top-0 z-20 bg-white/85 backdrop-blur-md border-b border-border">
+        <div className="mx-auto max-w-6xl px-5 py-4 flex items-center justify-between">
+          <Link to="/" className="flex items-center gap-2.5">
+            <div className="size-9 rounded-xl bg-primary/30 flex items-center justify-center">
+              <Stethoscope className="size-5 text-primary-foreground" strokeWidth={2.2} />
+            </div>
+            <div className="leading-tight">
+              <p className="font-semibold text-foreground text-base">Panel administrativo</p>
+              <p className="text-[11px] text-muted-foreground">Sanatorio Del Rosario</p>
+            </div>
+          </Link>
+          <button
+            onClick={logout}
+            className="inline-flex items-center gap-1.5 rounded-full bg-muted text-foreground px-4 py-2 text-sm hover:bg-muted/70 transition"
+          >
+            <LogOut className="size-4" /> Salir
+          </button>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-6xl px-5 py-6">
+        <div className="flex flex-wrap gap-2 mb-6">
+          {([
+            ["reservas", "Reservas"],
+            ["estudios", "Estudios"],
+            ["horarios", "Horarios"],
+            ["bloqueadas", "Fechas bloqueadas"],
+          ] as [Tab, string][]).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setTab(id)}
+              className={[
+                "rounded-full px-4 py-2 text-sm font-medium border transition",
+                tab === id
+                  ? "bg-primary text-primary-foreground border-primary shadow-soft"
+                  : "bg-white text-foreground border-border hover:bg-muted",
+              ].join(" ")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "reservas" && <ReservationsPanel />}
+        {tab === "estudios" && <StudiesPanel />}
+        {tab === "horarios" && <SchedulePanel />}
+        {tab === "bloqueadas" && <BlockedDatesPanel />}
+      </div>
+    </div>
+  );
+}
+
+function Card({ children }: { children: React.ReactNode }) {
+  return <div className="rounded-2xl bg-white border border-border shadow-soft p-5">{children}</div>;
+}
+
+// ---------- RESERVAS ----------
+function ReservationsPanel() {
+  const qc = useQueryClient();
+  const listFn = useServerFn(adminListReservations);
+  const cancelFn = useServerFn(adminCancelReservation);
+  const q = useQuery({ queryKey: ["admin-reservations"], queryFn: () => listFn() });
+  const cancelMut = useMutation({
+    mutationFn: (id: string) => cancelFn({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Turno cancelado");
+      qc.invalidateQueries({ queryKey: ["admin-reservations"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <Card>
+      <div className="flex items-center gap-2 mb-4">
+        <CalendarCheck className="size-5 text-primary-foreground" />
+        <h2 className="text-lg font-semibold">Reservas</h2>
+      </div>
+      {q.isLoading ? (
+        <p className="text-sm text-muted-foreground">Cargando…</p>
+      ) : (q.data?.reservations ?? []).length === 0 ? (
+        <p className="text-sm text-muted-foreground">No hay reservas todavía.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-xs uppercase text-muted-foreground">
+              <tr>
+                <th className="text-left py-2 pr-3">Fecha</th>
+                <th className="text-left py-2 pr-3">Hora</th>
+                <th className="text-left py-2 pr-3">Paciente</th>
+                <th className="text-left py-2 pr-3">Email</th>
+                <th className="text-left py-2 pr-3">Estudio</th>
+                <th className="text-left py-2 pr-3">Estado</th>
+                <th className="py-2"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {q.data!.reservations.map((r) => (
+                <tr key={r.id} className="border-t border-border">
+                  <td className="py-2 pr-3">{r.date}</td>
+                  <td className="py-2 pr-3">{r.slot_time.slice(0, 5)}</td>
+                  <td className="py-2 pr-3">{r.patient_name}</td>
+                  <td className="py-2 pr-3">{r.patient_email}</td>
+                  <td className="py-2 pr-3">{r.study?.name ?? "—"}</td>
+                  <td className="py-2 pr-3">
+                    <span
+                      className={
+                        r.status === "active"
+                          ? "rounded-full bg-mint/40 px-2 py-0.5 text-xs"
+                          : "rounded-full bg-busy/30 px-2 py-0.5 text-xs"
+                      }
+                    >
+                      {r.status === "active" ? "Activo" : "Cancelado"}
+                    </span>
+                  </td>
+                  <td className="py-2 text-right">
+                    {r.status === "active" && (
+                      <button
+                        onClick={() => cancelMut.mutate(r.id)}
+                        className="inline-flex items-center gap-1 text-xs rounded-full bg-busy/30 text-busy-foreground px-3 py-1 hover:brightness-95"
+                      >
+                        <Ban className="size-3" /> Cancelar
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------- ESTUDIOS ----------
+type StudyRow = {
+  id: string;
+  name: string;
+  preparation: string;
+  active: boolean;
+  sort_order: number;
+};
+
+function StudiesPanel() {
+  const qc = useQueryClient();
+  const listFn = useServerFn(adminListStudies);
+  const upsertFn = useServerFn(adminUpsertStudy);
+  const deleteFn = useServerFn(adminDeleteStudy);
+  const q = useQuery({ queryKey: ["admin-studies"], queryFn: () => listFn() });
+  const [editing, setEditing] = useState<Partial<StudyRow> | null>(null);
+
+  const saveMut = useMutation({
+    mutationFn: (data: Partial<StudyRow>) =>
+      upsertFn({
+        data: {
+          id: data.id,
+          name: data.name ?? "",
+          preparation: data.preparation ?? "",
+          active: data.active ?? true,
+          sort_order: data.sort_order ?? 0,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Estudio guardado");
+      setEditing(null);
+      qc.invalidateQueries({ queryKey: ["admin-studies"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const delMut = useMutation({
+    mutationFn: (id: string) => deleteFn({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Estudio eliminado");
+      qc.invalidateQueries({ queryKey: ["admin-studies"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <Card>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-lg font-semibold">Tipos de estudio</h2>
+        <button
+          onClick={() => setEditing({ name: "", preparation: "", active: true, sort_order: (q.data?.studies.length ?? 0) + 1 })}
+          className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-sm"
+        >
+          <Plus className="size-4" /> Nuevo
+        </button>
+      </div>
+
+      {editing && (
+        <div className="rounded-xl border border-border p-4 mb-4 bg-muted/40 space-y-3">
+          <input
+            type="text"
+            placeholder="Nombre del estudio"
+            value={editing.name ?? ""}
+            onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+            className="w-full bg-white rounded-lg border border-border px-3 py-2 text-sm"
+          />
+          <textarea
+            placeholder="Preparación requerida"
+            value={editing.preparation ?? ""}
+            onChange={(e) => setEditing({ ...editing, preparation: e.target.value })}
+            rows={2}
+            className="w-full bg-white rounded-lg border border-border px-3 py-2 text-sm"
+          />
+          <div className="flex items-center gap-4 text-sm">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={editing.active ?? true}
+                onChange={(e) => setEditing({ ...editing, active: e.target.checked })}
+              />
+              Activo
+            </label>
+            <label className="flex items-center gap-2">
+              Orden
+              <input
+                type="number"
+                value={editing.sort_order ?? 0}
+                onChange={(e) => setEditing({ ...editing, sort_order: Number(e.target.value) })}
+                className="w-20 bg-white rounded-lg border border-border px-2 py-1"
+              />
+            </label>
+            <div className="ml-auto flex gap-2">
+              <button
+                onClick={() => setEditing(null)}
+                className="rounded-full bg-muted px-3 py-1.5 text-sm inline-flex items-center gap-1"
+              >
+                <X className="size-4" /> Cancelar
+              </button>
+              <button
+                onClick={() => saveMut.mutate(editing)}
+                disabled={saveMut.isPending || !editing.name?.trim()}
+                className="rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-sm inline-flex items-center gap-1 disabled:opacity-50"
+              >
+                <Save className="size-4" /> Guardar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {q.isLoading ? (
+        <p className="text-sm text-muted-foreground">Cargando…</p>
+      ) : (
+        <div className="space-y-2">
+          {q.data?.studies.map((s) => (
+            <div key={s.id} className="flex items-start gap-3 rounded-xl border border-border p-3">
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <p className="font-medium">{s.name}</p>
+                  {!s.active && (
+                    <span className="text-[10px] uppercase rounded-full bg-busy/30 text-busy-foreground px-2 py-0.5">Inactivo</span>
+                  )}
+                </div>
+                {s.preparation && (
+                  <p className="text-xs text-muted-foreground mt-0.5">{s.preparation}</p>
+                )}
+              </div>
+              <button
+                onClick={() => setEditing(s)}
+                className="rounded-full bg-muted px-3 py-1 text-xs inline-flex items-center gap-1"
+              >
+                <Edit2 className="size-3" /> Editar
+              </button>
+              <button
+                onClick={() => {
+                  if (confirm(`¿Eliminar "${s.name}"?`)) delMut.mutate(s.id);
+                }}
+                className="rounded-full bg-busy/30 text-busy-foreground px-3 py-1 text-xs inline-flex items-center gap-1"
+              >
+                <Trash2 className="size-3" /> Borrar
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------- HORARIOS ----------
+function SchedulePanel() {
+  const qc = useQueryClient();
+  const listFn = useServerFn(adminListSchedule);
+  const upsertFn = useServerFn(adminUpsertSchedule);
+  const q = useQuery({ queryKey: ["admin-schedule"], queryFn: () => listFn() });
+
+  const upsertMut = useMutation({
+    mutationFn: (data: { weekday: number; start_time: string; end_time: string; interval_minutes: number; active: boolean }) =>
+      upsertFn({ data }),
+    onSuccess: () => {
+      toast.success("Horario actualizado");
+      qc.invalidateQueries({ queryKey: ["admin-schedule"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <Card>
+      <h2 className="text-lg font-semibold mb-1">Horarios por día</h2>
+      <p className="text-xs text-muted-foreground mb-4">
+        Configurá inicio, fin e intervalo (minutos) de cada día. Desactivá los que no atendés.
+      </p>
+      <div className="space-y-2">
+        {DAY_NAMES.map((name, weekday) => {
+          const existing = q.data?.schedule.find((s) => s.weekday === weekday);
+          return (
+            <DayRow
+              key={weekday}
+              weekday={weekday}
+              name={name}
+              initial={
+                existing
+                  ? {
+                      start_time: existing.start_time.slice(0, 5),
+                      end_time: existing.end_time.slice(0, 5),
+                      interval_minutes: existing.interval_minutes,
+                      active: existing.active,
+                    }
+                  : { start_time: "10:00", end_time: "13:00", interval_minutes: 20, active: false }
+              }
+              onSave={(d) => upsertMut.mutate({ weekday, ...d })}
+            />
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
+function DayRow({
+  weekday: _weekday,
+  name,
+  initial,
+  onSave,
+}: {
+  weekday: number;
+  name: string;
+  initial: { start_time: string; end_time: string; interval_minutes: number; active: boolean };
+  onSave: (d: { start_time: string; end_time: string; interval_minutes: number; active: boolean }) => void;
+}) {
+  const [val, setVal] = useState(initial);
+  const dirty = JSON.stringify(val) !== JSON.stringify(initial);
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border p-3">
+      <label className="flex items-center gap-2 w-28">
+        <input
+          type="checkbox"
+          checked={val.active}
+          onChange={(e) => setVal({ ...val, active: e.target.checked })}
+        />
+        <span className="font-medium text-sm">{name}</span>
+      </label>
+      <label className="text-xs flex items-center gap-1">
+        Inicio
+        <input
+          type="time"
+          value={val.start_time}
+          onChange={(e) => setVal({ ...val, start_time: e.target.value })}
+          className="bg-white rounded-lg border border-border px-2 py-1"
+        />
+      </label>
+      <label className="text-xs flex items-center gap-1">
+        Fin
+        <input
+          type="time"
+          value={val.end_time}
+          onChange={(e) => setVal({ ...val, end_time: e.target.value })}
+          className="bg-white rounded-lg border border-border px-2 py-1"
+        />
+      </label>
+      <label className="text-xs flex items-center gap-1">
+        Cada (min)
+        <input
+          type="number"
+          min={5}
+          max={180}
+          value={val.interval_minutes}
+          onChange={(e) => setVal({ ...val, interval_minutes: Number(e.target.value) })}
+          className="w-20 bg-white rounded-lg border border-border px-2 py-1"
+        />
+      </label>
+      <button
+        disabled={!dirty}
+        onClick={() => onSave(val)}
+        className="ml-auto rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-xs inline-flex items-center gap-1 disabled:opacity-40"
+      >
+        <Save className="size-3" /> Guardar
+      </button>
+    </div>
+  );
+}
+
+// ---------- FECHAS BLOQUEADAS ----------
+function BlockedDatesPanel() {
+  const qc = useQueryClient();
+  const listFn = useServerFn(adminListBlockedDates);
+  const addFn = useServerFn(adminAddBlockedDate);
+  const removeFn = useServerFn(adminRemoveBlockedDate);
+  const q = useQuery({ queryKey: ["admin-blocked"], queryFn: () => listFn() });
+  const [date, setDate] = useState("");
+  const [reason, setReason] = useState("");
+
+  const addMut = useMutation({
+    mutationFn: () => addFn({ data: { date, reason } }),
+    onSuccess: () => {
+      toast.success("Fecha bloqueada");
+      setDate("");
+      setReason("");
+      qc.invalidateQueries({ queryKey: ["admin-blocked"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const delMut = useMutation({
+    mutationFn: (id: string) => removeFn({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Fecha liberada");
+      qc.invalidateQueries({ queryKey: ["admin-blocked"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <Card>
+      <h2 className="text-lg font-semibold mb-1">Fechas bloqueadas</h2>
+      <p className="text-xs text-muted-foreground mb-4">Días en los que no querés tomar turnos (feriados, viajes, etc).</p>
+
+      <div className="flex flex-wrap items-end gap-2 mb-4">
+        <label className="text-xs">
+          Fecha
+          <input
+            type="date"
+            value={date}
+            min={new Date().toISOString().slice(0, 10)}
+            onChange={(e) => setDate(e.target.value)}
+            className="block bg-white rounded-lg border border-border px-2 py-1.5 text-sm"
+          />
+        </label>
+        <label className="text-xs flex-1 min-w-48">
+          Motivo (opcional)
+          <input
+            type="text"
+            value={reason}
+            maxLength={200}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Feriado, viaje, etc."
+            className="block w-full bg-white rounded-lg border border-border px-2 py-1.5 text-sm"
+          />
+        </label>
+        <button
+          onClick={() => addMut.mutate()}
+          disabled={!date || addMut.isPending}
+          className="rounded-full bg-primary text-primary-foreground px-4 py-2 text-sm inline-flex items-center gap-1 disabled:opacity-50"
+        >
+          <Plus className="size-4" /> Bloquear
+        </button>
+      </div>
+
+      {q.isLoading ? (
+        <p className="text-sm text-muted-foreground">Cargando…</p>
+      ) : (q.data?.dates ?? []).length === 0 ? (
+        <p className="text-sm text-muted-foreground">No hay fechas bloqueadas.</p>
+      ) : (
+        <div className="space-y-2">
+          {q.data!.dates.map((d) => (
+            <div key={d.id} className="flex items-center gap-3 rounded-xl border border-border p-3">
+              <CalendarCheck className="size-4 text-busy-foreground" />
+              <div className="flex-1">
+                <p className="text-sm font-medium">{d.date}</p>
+                {d.reason && <p className="text-xs text-muted-foreground">{d.reason}</p>}
+              </div>
+              <button
+                onClick={() => delMut.mutate(d.id)}
+                className="rounded-full bg-busy/30 text-busy-foreground px-3 py-1 text-xs inline-flex items-center gap-1"
+              >
+                <Trash2 className="size-3" /> Quitar
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
