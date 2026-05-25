@@ -69,10 +69,44 @@ function saveReservation(date: string, time: string) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
 }
 
+const STUDY_TYPES = [
+  "Ecografía abdominal",
+  "Ecografía obstétrica",
+  "Ecografía mamaria",
+  "Ecografía tiroidea",
+  "Ecografía renal",
+  "Otra",
+];
+
+function Index() {
+  const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+  const [date, setDate] = useState<string>("");
+  const [reservations, setReservations] = useState<Record<string, string[]>>({});
+  const [justBooked, setJustBooked] = useState<string | null>(null);
+
+  useEffect(() => {
+    setReservations(getReservations());
+  }, []);
+
+  const dateValid = date ? isAllowedDate(date) : true;
+  const bookedForDate = useMemo(
+    () => new Set(reservations[date] || []),
+    [reservations, date],
+  );
+
+  const handleConfirm = () => {
+    if (!date || !selectedSlot || !isAllowedDate(date)) return;
+    if (bookedForDate.has(selectedSlot)) return;
+    saveReservation(date, selectedSlot);
+    setReservations(getReservations());
+    setJustBooked(`${date} ${selectedSlot}`);
+    setSelectedSlot(null);
+  };
 
   const scrollToForm = () => {
     document.getElementById("reservar")?.scrollIntoView({ behavior: "smooth" });
   };
+
 
   return (
     <div className="min-h-screen bg-white">
@@ -231,12 +265,23 @@ function saveReservation(date: string, time: string) {
               </legend>
 
               <div className="mt-2">
-                <Field label="Fecha" icon={CalendarCheck}>
+                <Field label="Fecha (miércoles o viernes)" icon={CalendarCheck}>
                   <input
                     type="date"
+                    value={date}
+                    onChange={(e) => {
+                      setDate(e.target.value);
+                      setSelectedSlot(null);
+                      setJustBooked(null);
+                    }}
                     className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
                   />
                 </Field>
+                {date && !dateValid && (
+                  <p className="mt-2 text-xs text-busy-foreground">
+                    Solo atendemos miércoles y viernes. Elegí otra fecha.
+                  </p>
+                )}
               </div>
 
               <div className="mt-5">
@@ -244,32 +289,35 @@ function saveReservation(date: string, time: string) {
                   Horarios disponibles
                 </p>
                 <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-                  {TIME_SLOTS.map((slot) => {
-                    const isBusy = slot.status === "busy";
-                    const isActive = selectedSlot === slot.time;
+                  {TIME_SLOTS.map((time) => {
+                    const isBusy = bookedForDate.has(time);
+                    const isActive = selectedSlot === time;
+                    const disabled = isBusy || !date || !dateValid;
                     return (
                       <button
-                        key={slot.time}
+                        key={time}
                         type="button"
-                        disabled={isBusy}
-                        onClick={() => setSelectedSlot(slot.time)}
+                        disabled={disabled}
+                        onClick={() => setSelectedSlot(time)}
                         className={[
                           "rounded-xl px-2 py-2.5 text-sm font-medium transition border",
                           isBusy
                             ? "bg-busy/30 text-busy-foreground/70 border-transparent line-through cursor-not-allowed"
                             : isActive
-                            ? "bg-primary text-primary-foreground border-primary shadow-soft"
-                            : "bg-white text-foreground border-border hover:border-primary hover:bg-mint/20",
+                            ? "bg-sky/60 text-sky-foreground border-sky shadow-soft"
+                            : !date || !dateValid
+                            ? "bg-muted text-muted-foreground border-border cursor-not-allowed"
+                            : "bg-mint/30 text-foreground border-mint hover:bg-mint/50",
                         ].join(" ")}
                       >
-                        {slot.time}
+                        {time}
                       </button>
                     );
                   })}
                 </div>
                 <div className="mt-4 flex flex-wrap gap-4 text-xs text-muted-foreground">
-                  <Legend swatch="bg-white border border-border" label="Disponible" />
-                  <Legend swatch="bg-primary" label="Seleccionado" />
+                  <Legend swatch="bg-mint/40 border border-mint" label="Disponible" />
+                  <Legend swatch="bg-sky/60 border border-sky" label="Seleccionado" />
                   <Legend swatch="bg-busy/30" label="Ocupado" />
                 </div>
               </div>
@@ -277,17 +325,26 @@ function saveReservation(date: string, time: string) {
 
             <button
               type="button"
-              className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-primary text-primary-foreground px-6 py-3.5 text-base font-semibold shadow-soft hover:brightness-105 transition"
+              onClick={handleConfirm}
+              disabled={!date || !dateValid || !selectedSlot}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-primary text-primary-foreground px-6 py-3.5 text-base font-semibold shadow-soft hover:brightness-105 transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <CalendarCheck className="size-5" />
               Confirmar turno
             </button>
-            <p className="text-center text-xs text-muted-foreground">
-              Al confirmar recibirás un mensaje con los detalles.
-            </p>
+            {justBooked ? (
+              <p className="text-center text-xs text-mint-foreground">
+                ¡Turno reservado para {justBooked}!
+              </p>
+            ) : (
+              <p className="text-center text-xs text-muted-foreground">
+                Al confirmar recibirás un mensaje con los detalles.
+              </p>
+            )}
           </div>
         </div>
       </section>
+
 
       <footer className="border-t border-border">
         <div className="mx-auto max-w-5xl px-5 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground">
