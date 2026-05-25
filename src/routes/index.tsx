@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import {
   CalendarCheck,
   Clock,
@@ -7,9 +9,16 @@ import {
   Sparkles,
   Stethoscope,
   User,
-  Phone,
+  Mail,
   FileText,
+  Info,
 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  createReservation,
+  getDaySlots,
+  getPublicConfig,
+} from "@/lib/booking.functions";
 
 export const Route = createFileRoute("/")({
   component: Index,
@@ -25,19 +34,7 @@ export const Route = createFileRoute("/")({
   }),
 });
 
-// Horarios: miércoles y viernes, 10:00 a 13:00, cada 20 min (excl. 13:00)
-const TIME_SLOTS: string[] = (() => {
-  const out: string[] = [];
-  for (let m = 10 * 60; m < 13 * 60; m += 20) {
-    const h = Math.floor(m / 60);
-    const min = m % 60;
-    out.push(`${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`);
-  }
-  return out;
-})();
-
-const ALLOWED_WEEKDAYS = [3, 5]; // miércoles, viernes
-const STORAGE_KEY = "ecosalud_reservas_v1";
+const DAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 
 function parseLocalDate(value: string): Date | null {
   if (!value) return null;
@@ -46,71 +43,93 @@ function parseLocalDate(value: string): Date | null {
   return new Date(y, m - 1, d);
 }
 
-function isAllowedDate(value: string): boolean {
-  const d = parseLocalDate(value);
-  if (!d) return false;
-  return ALLOWED_WEEKDAYS.includes(d.getDay());
-}
-
-function getReservations(): Record<string, string[]> {
-  if (typeof window === "undefined") return {};
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-  } catch {
-    return {};
-  }
-}
-
-function saveReservation(date: string, time: string) {
-  const all = getReservations();
-  const set = new Set(all[date] || []);
-  set.add(time);
-  all[date] = Array.from(set);
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
-}
-
-const STUDY_TYPES = [
-  "Ecografía abdominal",
-  "Ecografía obstétrica",
-  "Ecografía mamaria",
-  "Ecografía tiroidea",
-  "Ecografía renal",
-  "Otra",
-];
-
 function Index() {
+  const qc = useQueryClient();
+  const getConfigFn = useServerFn(getPublicConfig);
+  const getSlotsFn = useServerFn(getDaySlots);
+  const createReservationFn = useServerFn(createReservation);
+
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [studyId, setStudyId] = useState("");
+  const [date, setDate] = useState("");
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
-  const [date, setDate] = useState<string>("");
-  const [reservations, setReservations] = useState<Record<string, string[]>>({});
-  const [justBooked, setJustBooked] = useState<string | null>(null);
 
-  useEffect(() => {
-    setReservations(getReservations());
-  }, []);
+  const configQ = useQuery({
+    queryKey: ["public-config"],
+    queryFn: () => getConfigFn(),
+  });
 
-  const dateValid = date ? isAllowedDate(date) : true;
-  const bookedForDate = useMemo(
-    () => new Set(reservations[date] || []),
-    [reservations, date],
+  const allowedWeekdays = useMemo(
+    () => new Set((configQ.data?.schedule ?? []).map((s) => s.weekday)),
+    [configQ.data],
+  );
+  const blockedSet = useMemo(
+    () => new Set(configQ.data?.blockedDates ?? []),
+    [configQ.data],
   );
 
-  const handleConfirm = () => {
-    if (!date || !selectedSlot || !isAllowedDate(date)) return;
-    if (bookedForDate.has(selectedSlot)) return;
-    saveReservation(date, selectedSlot);
-    setReservations(getReservations());
-    setJustBooked(`${date} ${selectedSlot}`);
-    setSelectedSlot(null);
-  };
+  const parsed = parseLocalDate(date);
+  const weekday = parsed?.getDay();
+  const dateIsAllowedWeekday = weekday !== undefined ? allowedWeekdays.has(weekday) : true;
+  const dateIsBlocked = date ? blockedSet.has(date) : false;
+  const dateValid = !!date && dateIsAllowedWeekday && !dateIsBlocked;
+
+  const slotsQ = useQuery({
+    queryKey: ["day-slots", date],
+    queryFn: () => getSlotsFn({ data: { date } }),
+    enabled: dateValid,
+  });
+
+  const bookedSet = useMemo(
+    () => new Set(slotsQ.data?.booked ?? []),
+    [slotsQ.data],
+  );
+
+  const selectedStudy = configQ.data?.studies.find((s) => s.id === studyId);
+
+  const reserveMut = useMutation({
+    mutationFn: () =>
+      createReservationFn({
+        data: {
+          date,
+          slot_time: selectedSlot!,
+          study_id: studyId,
+          patient_name: name,
+          patient_email: email,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("¡Turno reservado!", {
+        description: `${date} a las ${selectedSlot}`,
+      });
+      setSelectedSlot(null);
+      qc.invalidateQueries({ queryKey: ["day-slots", date] });
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const canSubmit =
+    !!name.trim() &&
+    !!email.trim() &&
+    !!studyId &&
+    dateValid &&
+    !!selectedSlot &&
+    !reserveMut.isPending;
 
   const scrollToForm = () => {
     document.getElementById("reservar")?.scrollIntoView({ behavior: "smooth" });
   };
 
+  const allowedDayLabels = useMemo(() => {
+    const days = [...allowedWeekdays].sort().map((w) => DAY_NAMES[w].toLowerCase());
+    if (days.length === 0) return "";
+    if (days.length === 1) return days[0];
+    return days.slice(0, -1).join(", ") + " y " + days[days.length - 1];
+  }, [allowedWeekdays]);
 
   return (
     <div className="min-h-screen bg-white">
-      {/* Header */}
       <header className="sticky top-0 z-20 bg-white/85 backdrop-blur-md border-b border-border">
         <div className="mx-auto max-w-5xl px-5 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -119,7 +138,9 @@ function Index() {
             </div>
             <div className="leading-tight">
               <p className="font-semibold text-foreground text-base">Sanatorio Del Rosario</p>
-              <p className="text-[11px] text-muted-foreground">Centro de Ecografía - Alderete Agustin</p>
+              <p className="text-[11px] text-muted-foreground">
+                Centro de Ecografía - Alderete Agustin
+              </p>
             </div>
           </div>
           <button
@@ -132,7 +153,6 @@ function Index() {
         </div>
       </header>
 
-      {/* Hero */}
       <section className="mx-auto max-w-5xl px-5 pt-10 pb-8 sm:pt-16 sm:pb-12">
         <div className="text-center max-w-2xl mx-auto">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1 text-xs font-medium text-accent-foreground">
@@ -149,7 +169,6 @@ function Index() {
             Elegí el día y horario que te quede mejor. Confirmación inmediata,
             atención cálida y profesional.
           </p>
-
           <div className="mt-7 flex flex-col sm:flex-row gap-3 justify-center">
             <button
               onClick={scrollToForm}
@@ -167,32 +186,13 @@ function Index() {
           </div>
         </div>
 
-        {/* Trust strip */}
         <div id="info" className="mt-12 grid grid-cols-1 sm:grid-cols-3 gap-4">
           {[
-            {
-              icon: ShieldCheck,
-              title: "Seguro y privado",
-              desc: "Tus datos están protegidos en todo momento.",
-              tint: "bg-mint/40",
-            },
-            {
-              icon: Clock,
-              title: "Confirmación al instante",
-              desc: "Tu turno en cuestión de segundos",
-              tint: "bg-sky/40",
-            },
-            {
-              icon: Sparkles,
-              title: "Atención cálida",
-              desc: "Atención profesional y personalizada ",
-              tint: "bg-lime-soft/60",
-            },
+            { icon: ShieldCheck, title: "Seguro y privado", desc: "Tus datos están protegidos en todo momento.", tint: "bg-mint/40" },
+            { icon: Clock, title: "Confirmación al instante", desc: "Tu turno en cuestión de segundos", tint: "bg-sky/40" },
+            { icon: Sparkles, title: "Atención cálida", desc: "Atención profesional y personalizada ", tint: "bg-lime-soft/60" },
           ].map(({ icon: Icon, title, desc, tint }) => (
-            <div
-              key={title}
-              className="rounded-2xl bg-white border border-border p-5 shadow-card"
-            >
+            <div key={title} className="rounded-2xl bg-white border border-border p-5 shadow-card">
               <div className={`size-10 rounded-xl ${tint} flex items-center justify-center mb-3`}>
                 <Icon className="size-5 text-foreground/80" strokeWidth={2} />
               </div>
@@ -203,22 +203,18 @@ function Index() {
         </div>
       </section>
 
-      {/* Form */}
       <section id="reservar" className="mx-auto max-w-3xl px-5 pb-20">
         <div className="rounded-3xl bg-white border border-border shadow-soft p-6 sm:p-8">
           <div className="flex items-center gap-2 mb-1">
             <div className="size-8 rounded-lg bg-mint/40 flex items-center justify-center">
               <CalendarCheck className="size-4 text-mint-foreground" />
             </div>
-            <h2 className="text-xl sm:text-2xl font-semibold text-foreground">
-              Reservá tu turno
-            </h2>
+            <h2 className="text-xl sm:text-2xl font-semibold text-foreground">Reservá tu turno</h2>
           </div>
           <p className="text-sm text-muted-foreground mb-6">
             Completá los datos. Te lleva menos de un minuto.
           </p>
 
-          {/* Block: Datos personales */}
           <div className="space-y-5">
             <fieldset className="rounded-2xl bg-muted/60 p-5">
               <legend className="px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -228,93 +224,122 @@ function Index() {
                 <Field label="Nombre completo" icon={User}>
                   <input
                     type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    maxLength={120}
                     placeholder="Ej: María González"
                     className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
                   />
                 </Field>
-                <Field label="Teléfono" icon={Phone}>
+                <Field label="Email" icon={Mail}>
                   <input
-                    type="tel"
-                    placeholder="+54 11 1234 5678"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    maxLength={200}
+                    placeholder="tu@email.com"
                     className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
                   />
                 </Field>
               </div>
             </fieldset>
 
-            {/* Block: Estudio */}
             <fieldset className="rounded-2xl bg-muted/60 p-5">
               <legend className="px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Tipo de estudio
               </legend>
               <div className="mt-2">
                 <Field label="¿Qué ecografía necesitás?" icon={FileText}>
-                  <select className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition">
-                    {STUDY_TYPES.map((s) => (
-                      <option key={s}>{s}</option>
+                  <select
+                    value={studyId}
+                    onChange={(e) => setStudyId(e.target.value)}
+                    className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
+                  >
+                    <option value="">Seleccioná un estudio…</option>
+                    {configQ.data?.studies.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
                   </select>
                 </Field>
+                {selectedStudy?.preparation && (
+                  <div className="mt-3 flex gap-2 rounded-xl bg-sky/30 p-3 text-sm text-foreground">
+                    <Info className="size-4 mt-0.5 shrink-0" />
+                    <div>
+                      <p className="font-medium">Preparación</p>
+                      <p className="text-muted-foreground">{selectedStudy.preparation}</p>
+                    </div>
+                  </div>
+                )}
               </div>
             </fieldset>
 
-            {/* Block: Día y horario */}
             <fieldset className="rounded-2xl bg-muted/60 p-5">
               <legend className="px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Día y horario
               </legend>
 
               <div className="mt-2">
-                <Field label="Fecha (miércoles o viernes)" icon={CalendarCheck}>
+                <Field
+                  label={allowedDayLabels ? `Fecha (${allowedDayLabels})` : "Fecha"}
+                  icon={CalendarCheck}
+                >
                   <input
                     type="date"
                     value={date}
+                    min={new Date().toISOString().slice(0, 10)}
                     onChange={(e) => {
                       setDate(e.target.value);
                       setSelectedSlot(null);
-                      setJustBooked(null);
                     }}
                     className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
                   />
                 </Field>
-                {date && !dateValid && (
+                {date && !dateIsAllowedWeekday && (
                   <p className="mt-2 text-xs text-busy-foreground">
-                    Solo atendemos miércoles y viernes. Elegí otra fecha.
+                    Solo atendemos {allowedDayLabels}. Elegí otra fecha.
+                  </p>
+                )}
+                {date && dateIsBlocked && (
+                  <p className="mt-2 text-xs text-busy-foreground">
+                    Esa fecha está bloqueada. Elegí otra.
                   </p>
                 )}
               </div>
 
               <div className="mt-5">
-                <p className="text-sm font-medium text-foreground mb-3">
-                  Horarios disponibles
-                </p>
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-                  {TIME_SLOTS.map((time) => {
-                    const isBusy = bookedForDate.has(time);
-                    const isActive = selectedSlot === time;
-                    const disabled = isBusy || !date || !dateValid;
-                    return (
-                      <button
-                        key={time}
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => setSelectedSlot(time)}
-                        className={[
-                          "rounded-xl px-2 py-2.5 text-sm font-medium transition border",
-                          isBusy
-                            ? "bg-busy/30 text-busy-foreground/70 border-transparent line-through cursor-not-allowed"
-                            : isActive
-                            ? "bg-sky/60 text-sky-foreground border-sky shadow-soft"
-                            : !date || !dateValid
-                            ? "bg-muted text-muted-foreground border-border cursor-not-allowed"
-                            : "bg-mint/30 text-foreground border-mint hover:bg-mint/50",
-                        ].join(" ")}
-                      >
-                        {time}
-                      </button>
-                    );
-                  })}
-                </div>
+                <p className="text-sm font-medium text-foreground mb-3">Horarios disponibles</p>
+                {!dateValid ? (
+                  <p className="text-sm text-muted-foreground">Elegí una fecha válida para ver los horarios.</p>
+                ) : slotsQ.isLoading ? (
+                  <p className="text-sm text-muted-foreground">Cargando horarios…</p>
+                ) : (slotsQ.data?.slots ?? []).length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No hay horarios para esa fecha.</p>
+                ) : (
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                    {slotsQ.data!.slots.map((time) => {
+                      const isBusy = bookedSet.has(time);
+                      const isActive = selectedSlot === time;
+                      return (
+                        <button
+                          key={time}
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setSelectedSlot(time)}
+                          className={[
+                            "rounded-xl px-2 py-2.5 text-sm font-medium transition border",
+                            isBusy
+                              ? "bg-busy/30 text-busy-foreground/70 border-transparent line-through cursor-not-allowed"
+                              : isActive
+                              ? "bg-sky/60 text-sky-foreground border-sky shadow-soft"
+                              : "bg-mint/30 text-foreground border-mint hover:bg-mint/50",
+                          ].join(" ")}
+                        >
+                          {time}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className="mt-4 flex flex-wrap gap-4 text-xs text-muted-foreground">
                   <Legend swatch="bg-mint/40 border border-mint" label="Disponible" />
                   <Legend swatch="bg-sky/60 border border-sky" label="Seleccionado" />
@@ -325,31 +350,24 @@ function Index() {
 
             <button
               type="button"
-              onClick={handleConfirm}
-              disabled={!date || !dateValid || !selectedSlot}
+              disabled={!canSubmit}
+              onClick={() => reserveMut.mutate()}
               className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-primary text-primary-foreground px-6 py-3.5 text-base font-semibold shadow-soft hover:brightness-105 transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <CalendarCheck className="size-5" />
-              Confirmar turno
+              {reserveMut.isPending ? "Reservando…" : "Confirmar turno"}
             </button>
-            {justBooked ? (
-              <p className="text-center text-xs text-mint-foreground">
-                ¡Turno reservado para {justBooked}!
-              </p>
-            ) : (
-              <p className="text-center text-xs text-muted-foreground">
-                Al confirmar recibirás un mensaje con los detalles.
-              </p>
-            )}
+            <p className="text-center text-xs text-muted-foreground">
+              Te confirmaremos el turno a tu email.
+            </p>
           </div>
         </div>
       </section>
 
-
       <footer className="border-t border-border">
         <div className="mx-auto max-w-5xl px-5 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground">
           <p>© {new Date().getFullYear()} Sanatorio Del Rosario · Centro de Ecografía - Alderete Agustin</p>
-          <p>Atención de lunes a sábado</p>
+          <p>Atención los días {allowedDayLabels || "habilitados"}</p>
         </div>
       </footer>
     </div>

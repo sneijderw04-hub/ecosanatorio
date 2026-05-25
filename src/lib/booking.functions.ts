@@ -1,0 +1,304 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { assertAdmin, generateSlots } from "@/lib/booking.server";
+
+// ---------- PUBLIC ----------
+
+export const getPublicConfig = createServerFn({ method: "GET" }).handler(async () => {
+  const [studies, schedule, blocked] = await Promise.all([
+    supabaseAdmin
+      .from("study_types")
+      .select("id, name, preparation")
+      .eq("active", true)
+      .order("sort_order", { ascending: true }),
+    supabaseAdmin
+      .from("weekly_schedule")
+      .select("weekday, start_time, end_time, interval_minutes, active")
+      .eq("active", true),
+    supabaseAdmin.from("blocked_dates").select("date, reason"),
+  ]);
+  if (studies.error) throw new Error(studies.error.message);
+  if (schedule.error) throw new Error(schedule.error.message);
+  if (blocked.error) throw new Error(blocked.error.message);
+  return {
+    studies: studies.data ?? [],
+    schedule: schedule.data ?? [],
+    blockedDates: (blocked.data ?? []).map((b) => b.date),
+  };
+});
+
+export const getDaySlots = createServerFn({ method: "POST" })
+  .inputValidator((input) => z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(input))
+  .handler(async ({ data }) => {
+    const [y, m, d] = data.date.split("-").map(Number);
+    const weekday = new Date(y, m - 1, d).getDay();
+
+    const [schedRes, blockedRes, reservedRes] = await Promise.all([
+      supabaseAdmin
+        .from("weekly_schedule")
+        .select("start_time, end_time, interval_minutes, active")
+        .eq("weekday", weekday)
+        .maybeSingle(),
+      supabaseAdmin.from("blocked_dates").select("date").eq("date", data.date).maybeSingle(),
+      supabaseAdmin
+        .from("reservations")
+        .select("slot_time")
+        .eq("date", data.date)
+        .eq("status", "active"),
+    ]);
+    if (schedRes.error) throw new Error(schedRes.error.message);
+    if (blockedRes.error) throw new Error(blockedRes.error.message);
+    if (reservedRes.error) throw new Error(reservedRes.error.message);
+
+    if (!schedRes.data || !schedRes.data.active) {
+      return { slots: [] as string[], booked: [] as string[], blocked: !!blockedRes.data };
+    }
+    if (blockedRes.data) {
+      return { slots: [] as string[], booked: [] as string[], blocked: true };
+    }
+    const slots = generateSlots(
+      schedRes.data.start_time.slice(0, 5),
+      schedRes.data.end_time.slice(0, 5),
+      schedRes.data.interval_minutes,
+    );
+    const booked = (reservedRes.data ?? []).map((r) => r.slot_time.slice(0, 5));
+    return { slots, booked, blocked: false };
+  });
+
+const reservationSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  slot_time: z.string().regex(/^\d{2}:\d{2}$/),
+  study_id: z.string().uuid(),
+  patient_name: z.string().trim().min(2).max(120),
+  patient_email: z.string().trim().email().max(200),
+});
+
+export const createReservation = createServerFn({ method: "POST" })
+  .inputValidator((input) => reservationSchema.parse(input))
+  .handler(async ({ data }) => {
+    const [y, m, d] = data.date.split("-").map(Number);
+    const weekday = new Date(y, m - 1, d).getDay();
+
+    // Validate study active
+    const study = await supabaseAdmin
+      .from("study_types")
+      .select("id, active")
+      .eq("id", data.study_id)
+      .maybeSingle();
+    if (study.error) throw new Error(study.error.message);
+    if (!study.data || !study.data.active) throw new Error("Estudio no disponible.");
+
+    // Validate weekday + slot
+    const sched = await supabaseAdmin
+      .from("weekly_schedule")
+      .select("start_time, end_time, interval_minutes, active")
+      .eq("weekday", weekday)
+      .maybeSingle();
+    if (sched.error) throw new Error(sched.error.message);
+    if (!sched.data || !sched.data.active) throw new Error("No atendemos ese día.");
+
+    const validSlots = generateSlots(
+      sched.data.start_time.slice(0, 5),
+      sched.data.end_time.slice(0, 5),
+      sched.data.interval_minutes,
+    );
+    if (!validSlots.includes(data.slot_time)) throw new Error("Horario inválido.");
+
+    // Check blocked
+    const blocked = await supabaseAdmin
+      .from("blocked_dates")
+      .select("date")
+      .eq("date", data.date)
+      .maybeSingle();
+    if (blocked.error) throw new Error(blocked.error.message);
+    if (blocked.data) throw new Error("Esa fecha no está disponible.");
+
+    const { error } = await supabaseAdmin.from("reservations").insert({
+      date: data.date,
+      slot_time: data.slot_time,
+      study_id: data.study_id,
+      patient_name: data.patient_name,
+      patient_email: data.patient_email,
+    });
+    if (error) {
+      if (error.code === "23505") throw new Error("Ese horario acaba de ser reservado.");
+      throw new Error(error.message);
+    }
+    return { ok: true };
+  });
+
+// ---------- ADMIN ----------
+
+export const adminWhoAmI = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data } = await supabaseAdmin
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", context.userId)
+      .eq("role", "admin")
+      .maybeSingle();
+    return { isAdmin: !!data, userId: context.userId };
+  });
+
+export const adminListReservations = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.userId);
+    const { data, error } = await supabaseAdmin
+      .from("reservations")
+      .select("id, date, slot_time, patient_name, patient_email, status, created_at, study:study_types(id, name)")
+      .order("date", { ascending: true })
+      .order("slot_time", { ascending: true });
+    if (error) throw new Error(error.message);
+    return { reservations: data ?? [] };
+  });
+
+export const adminCancelReservation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const { error } = await supabaseAdmin
+      .from("reservations")
+      .update({ status: "cancelled" })
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const adminListStudies = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.userId);
+    const { data, error } = await supabaseAdmin
+      .from("study_types")
+      .select("*")
+      .order("sort_order", { ascending: true });
+    if (error) throw new Error(error.message);
+    return { studies: data ?? [] };
+  });
+
+const studySchema = z.object({
+  id: z.string().uuid().optional(),
+  name: z.string().trim().min(2).max(120),
+  preparation: z.string().max(1000).default(""),
+  active: z.boolean().default(true),
+  sort_order: z.number().int().min(0).default(0),
+});
+
+export const adminUpsertStudy = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => studySchema.parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    if (data.id) {
+      const { error } = await supabaseAdmin
+        .from("study_types")
+        .update({
+          name: data.name,
+          preparation: data.preparation,
+          active: data.active,
+          sort_order: data.sort_order,
+        })
+        .eq("id", data.id);
+      if (error) throw new Error(error.message);
+    } else {
+      const { error } = await supabaseAdmin.from("study_types").insert({
+        name: data.name,
+        preparation: data.preparation,
+        active: data.active,
+        sort_order: data.sort_order,
+      });
+      if (error) throw new Error(error.message);
+    }
+    return { ok: true };
+  });
+
+export const adminDeleteStudy = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const { error } = await supabaseAdmin.from("study_types").delete().eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const adminListSchedule = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.userId);
+    const { data, error } = await supabaseAdmin
+      .from("weekly_schedule")
+      .select("*")
+      .order("weekday", { ascending: true });
+    if (error) throw new Error(error.message);
+    return { schedule: data ?? [] };
+  });
+
+const scheduleSchema = z.object({
+  weekday: z.number().int().min(0).max(6),
+  start_time: z.string().regex(/^\d{2}:\d{2}$/),
+  end_time: z.string().regex(/^\d{2}:\d{2}$/),
+  interval_minutes: z.number().int().min(5).max(180),
+  active: z.boolean(),
+});
+
+export const adminUpsertSchedule = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => scheduleSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const { error } = await supabaseAdmin
+      .from("weekly_schedule")
+      .upsert(data, { onConflict: "weekday" });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const adminListBlockedDates = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.userId);
+    const { data, error } = await supabaseAdmin
+      .from("blocked_dates")
+      .select("*")
+      .order("date", { ascending: true });
+    if (error) throw new Error(error.message);
+    return { dates: data ?? [] };
+  });
+
+export const adminAddBlockedDate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        reason: z.string().max(200).default(""),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const { error } = await supabaseAdmin
+      .from("blocked_dates")
+      .insert({ date: data.date, reason: data.reason });
+    if (error) {
+      if (error.code === "23505") throw new Error("Esa fecha ya está bloqueada.");
+      throw new Error(error.message);
+    }
+    return { ok: true };
+  });
+
+export const adminRemoveBlockedDate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const { error } = await supabaseAdmin.from("blocked_dates").delete().eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
