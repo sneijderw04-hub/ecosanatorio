@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CalendarCheck,
   Clock,
@@ -25,32 +25,50 @@ export const Route = createFileRoute("/")({
   }),
 });
 
-const TIME_SLOTS: { time: string; status: "free" | "busy" }[] = [
-  { time: "09:00", status: "free" },
-  { time: "09:30", status: "busy" },
-  { time: "10:00", status: "free" },
-  { time: "10:30", status: "free" },
-  { time: "11:00", status: "busy" },
-  { time: "11:30", status: "free" },
-  { time: "12:00", status: "free" },
-  { time: "14:00", status: "busy" },
-  { time: "14:30", status: "free" },
-  { time: "15:00", status: "free" },
-  { time: "15:30", status: "free" },
-  { time: "16:00", status: "busy" },
-];
+// Horarios: miércoles y viernes, 10:00 a 13:00, cada 20 min (excl. 13:00)
+const TIME_SLOTS: string[] = (() => {
+  const out: string[] = [];
+  for (let m = 10 * 60; m < 13 * 60; m += 20) {
+    const h = Math.floor(m / 60);
+    const min = m % 60;
+    out.push(`${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`);
+  }
+  return out;
+})();
 
-const STUDY_TYPES = [
-  "Ecografía abdominal",
-  "Ecografía obstétrica",
-  "Ecografía mamaria",
-  "Ecografía tiroidea",
-  "Ecografía renal",
-  "Otra",
-];
+const ALLOWED_WEEKDAYS = [3, 5]; // miércoles, viernes
+const STORAGE_KEY = "ecosalud_reservas_v1";
 
-function Index() {
-  const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+function parseLocalDate(value: string): Date | null {
+  if (!value) return null;
+  const [y, m, d] = value.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d);
+}
+
+function isAllowedDate(value: string): boolean {
+  const d = parseLocalDate(value);
+  if (!d) return false;
+  return ALLOWED_WEEKDAYS.includes(d.getDay());
+}
+
+function getReservations(): Record<string, string[]> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function saveReservation(date: string, time: string) {
+  const all = getReservations();
+  const set = new Set(all[date] || []);
+  set.add(time);
+  all[date] = Array.from(set);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+}
+
 
   const scrollToForm = () => {
     document.getElementById("reservar")?.scrollIntoView({ behavior: "smooth" });
