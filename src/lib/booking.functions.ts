@@ -1,8 +1,18 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertAdmin, generateSlots } from "@/lib/booking.server";
+
+function getBaseUrl(): string {
+  const origin = getRequestHeader("origin");
+  if (origin) return origin.replace(/\/$/, "");
+  const host = getRequestHeader("host");
+  const proto = getRequestHeader("x-forwarded-proto") ?? "https";
+  if (host) return `${proto}://${host}`;
+  return "";
+}
 
 // ---------- PUBLIC ----------
 
