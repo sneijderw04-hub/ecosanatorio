@@ -137,19 +137,28 @@ export const createReservation = createServerFn({ method: "POST" })
     });
     if (busy) throw new Error("Ese horario ya está ocupado en el calendario.");
 
-    const { error } = await supabaseAdmin.from("reservations").insert({
-      date: data.date,
-      slot_time: data.slot_time,
-      study_id: data.study_id,
-      patient_name: data.patient_name,
-      patient_email: data.patient_email,
-      patient_phone: data.patient_phone,
-      notes: data.notes,
-    });
+    const { data: inserted, error } = await supabaseAdmin
+      .from("reservations")
+      .insert({
+        date: data.date,
+        slot_time: data.slot_time,
+        study_id: data.study_id,
+        patient_name: data.patient_name,
+        patient_email: data.patient_email,
+        patient_phone: data.patient_phone,
+        notes: data.notes,
+      })
+      .select("manage_token")
+      .single();
     if (error) {
       if (error.code === "23505") throw new Error("Ese horario acaba de ser reservado.");
       throw new Error(error.message);
     }
+
+    const baseUrl = getBaseUrl();
+    const manage_url = baseUrl
+      ? `${baseUrl}/turno/${inserted!.manage_token}`
+      : `/turno/${inserted!.manage_token}`;
 
     // Fire-and-forget Google integrations (don't fail the reservation if they error)
     try {
@@ -172,6 +181,7 @@ export const createReservation = createServerFn({ method: "POST" })
         date: data.date,
         slot_time: data.slot_time,
         notes: data.notes,
+        manage_url,
       });
 
       await sendGmail({
@@ -190,7 +200,7 @@ export const createReservation = createServerFn({ method: "POST" })
       console.error("Google integrations failed", e);
     }
 
-    return { ok: true };
+    return { ok: true, manage_token: inserted!.manage_token, manage_url };
   });
 
 
