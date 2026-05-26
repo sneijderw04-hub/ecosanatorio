@@ -260,8 +260,19 @@ function Index() {
                     className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
                   />
                 </Field>
+                <Field label="Teléfono" icon={Phone}>
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    maxLength={40}
+                    placeholder="Ej: 341 555 5555"
+                    className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
+                  />
+                </Field>
               </div>
             </fieldset>
+
 
             <fieldset className="rounded-2xl bg-muted/60 p-5">
               <legend className="px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
