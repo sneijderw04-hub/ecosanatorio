@@ -73,6 +73,8 @@ const reservationSchema = z.object({
   study_id: z.string().uuid(),
   patient_name: z.string().trim().min(2).max(120),
   patient_email: z.string().trim().email().max(200),
+  patient_phone: z.string().trim().max(40).default(""),
+  notes: z.string().trim().max(500).default(""),
 });
 
 export const createReservation = createServerFn({ method: "POST" })
@@ -84,7 +86,7 @@ export const createReservation = createServerFn({ method: "POST" })
     // Validate study active
     const study = await supabaseAdmin
       .from("study_types")
-      .select("id, active")
+      .select("id, name, active")
       .eq("id", data.study_id)
       .maybeSingle();
     if (study.error) throw new Error(study.error.message);
@@ -115,19 +117,72 @@ export const createReservation = createServerFn({ method: "POST" })
     if (blocked.error) throw new Error(blocked.error.message);
     if (blocked.data) throw new Error("Esa fecha no está disponible.");
 
+    // Check Google Calendar availability
+    const { isSlotBusyOnCalendar, createCalendarEvent, sendGmail, formatReservationEmails } =
+      await import("@/lib/google.server");
+    const busy = await isSlotBusyOnCalendar({
+      date: data.date,
+      slot_time: data.slot_time,
+      duration_minutes: sched.data.interval_minutes,
+    });
+    if (busy) throw new Error("Ese horario ya está ocupado en el calendario.");
+
     const { error } = await supabaseAdmin.from("reservations").insert({
       date: data.date,
       slot_time: data.slot_time,
       study_id: data.study_id,
       patient_name: data.patient_name,
       patient_email: data.patient_email,
+      patient_phone: data.patient_phone,
+      notes: data.notes,
     });
     if (error) {
       if (error.code === "23505") throw new Error("Ese horario acaba de ser reservado.");
       throw new Error(error.message);
     }
+
+    // Fire-and-forget Google integrations (don't fail the reservation if they error)
+    try {
+      await createCalendarEvent({
+        date: data.date,
+        slot_time: data.slot_time,
+        duration_minutes: sched.data.interval_minutes,
+        patient_name: data.patient_name,
+        patient_email: data.patient_email,
+        patient_phone: data.patient_phone,
+        study_name: study.data.name,
+        notes: data.notes,
+      });
+
+      const emails = formatReservationEmails({
+        patient_name: data.patient_name,
+        patient_email: data.patient_email,
+        patient_phone: data.patient_phone,
+        study_name: study.data.name,
+        date: data.date,
+        slot_time: data.slot_time,
+        notes: data.notes,
+      });
+
+      await sendGmail({
+        to: "tecalderete@gmail.com",
+        subject: emails.admin.subject,
+        body: emails.admin.body,
+      });
+      if (data.patient_email) {
+        await sendGmail({
+          to: data.patient_email,
+          subject: emails.patient.subject,
+          body: emails.patient.body,
+        });
+      }
+    } catch (e) {
+      console.error("Google integrations failed", e);
+    }
+
     return { ok: true };
   });
+
 
 // ---------- ADMIN ----------
 
