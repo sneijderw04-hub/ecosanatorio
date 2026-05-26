@@ -103,17 +103,21 @@ function Index() {
           study_id: studyId,
           patient_name: name,
           patient_email: email,
+          patient_phone: phone,
+          notes,
         },
       }),
     onSuccess: () => {
       toast.success("¡Turno reservado!", {
-        description: `${date} a las ${selectedSlot}`,
+        description: `${date} a las ${selectedSlot} — te enviamos la confirmación por email.`,
       });
       setSelectedSlot(null);
+      setNotes("");
       qc.invalidateQueries({ queryKey: ["day-slots", date] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
+
 
   const canSubmit =
     !!name.trim() &&
