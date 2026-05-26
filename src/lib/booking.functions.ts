@@ -377,3 +377,105 @@ export const adminRemoveBlockedDate = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true };
   });
+
+// ---------- PUBLIC TOKEN-BASED (patient self-service) ----------
+
+const tokenSchema = z.string().min(32).max(128).regex(/^[a-f0-9]+$/i);
+
+export const getReservationByToken = createServerFn({ method: "POST" })
+  .inputValidator((input) => z.object({ token: tokenSchema }).parse(input))
+  .handler(async ({ data }) => {
+    const { data: row, error } = await supabaseAdmin
+      .from("reservations")
+      .select(
+        "id, date, slot_time, patient_name, patient_email, patient_phone, notes, status, manage_token, study:study_types(id, name, preparation)",
+      )
+      .eq("manage_token", data.token)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!row) throw new Error("Turno no encontrado.");
+    return { reservation: row };
+  });
+
+export const cancelReservationByToken = createServerFn({ method: "POST" })
+  .inputValidator((input) => z.object({ token: tokenSchema }).parse(input))
+  .handler(async ({ data }) => {
+    const { data: row, error } = await supabaseAdmin
+      .from("reservations")
+      .update({ status: "cancelled" })
+      .eq("manage_token", data.token)
+      .eq("status", "active")
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!row) throw new Error("No se pudo cancelar (puede que ya esté cancelado).");
+    return { ok: true };
+  });
+
+export const rescheduleReservationByToken = createServerFn({ method: "POST" })
+  .inputValidator((input) =>
+    z
+      .object({
+        token: tokenSchema,
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        slot_time: z.string().regex(/^\d{2}:\d{2}$/),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    const existing = await supabaseAdmin
+      .from("reservations")
+      .select("id, status, study:study_types(name)")
+      .eq("manage_token", data.token)
+      .maybeSingle();
+    if (existing.error) throw new Error(existing.error.message);
+    if (!existing.data) throw new Error("Turno no encontrado.");
+    if (existing.data.status !== "active")
+      throw new Error("Este turno ya no está activo.");
+
+    const [y, m, d] = data.date.split("-").map(Number);
+    const weekday = new Date(y, m - 1, d).getDay();
+
+    const sched = await supabaseAdmin
+      .from("weekly_schedule")
+      .select("start_time, end_time, interval_minutes, active")
+      .eq("weekday", weekday)
+      .maybeSingle();
+    if (sched.error) throw new Error(sched.error.message);
+    if (!sched.data || !sched.data.active) throw new Error("No atendemos ese día.");
+
+    const validSlots = generateSlots(
+      sched.data.start_time.slice(0, 5),
+      sched.data.end_time.slice(0, 5),
+      sched.data.interval_minutes,
+    );
+    if (!validSlots.includes(data.slot_time)) throw new Error("Horario inválido.");
+
+    const blocked = await supabaseAdmin
+      .from("blocked_dates")
+      .select("date")
+      .eq("date", data.date)
+      .maybeSingle();
+    if (blocked.error) throw new Error(blocked.error.message);
+    if (blocked.data) throw new Error("Esa fecha no está disponible.");
+
+    // Check the slot is not already taken by another active reservation
+    const conflict = await supabaseAdmin
+      .from("reservations")
+      .select("id")
+      .eq("date", data.date)
+      .eq("slot_time", data.slot_time)
+      .eq("status", "active")
+      .neq("id", existing.data.id)
+      .maybeSingle();
+    if (conflict.error) throw new Error(conflict.error.message);
+    if (conflict.data) throw new Error("Ese horario ya está reservado.");
+
+    const { error: updErr } = await supabaseAdmin
+      .from("reservations")
+      .update({ date: data.date, slot_time: data.slot_time })
+      .eq("id", existing.data.id);
+    if (updErr) throw new Error(updErr.message);
+
+    return { ok: true };
+  });
