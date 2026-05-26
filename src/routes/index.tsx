@@ -143,13 +143,22 @@ function Index() {
               </p>
             </div>
           </div>
-          <button
-            onClick={scrollToForm}
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-sm font-medium shadow-soft hover:brightness-105 transition"
-          >
-            <CalendarCheck className="size-4" />
-            Reservar turno
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={scrollToForm}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-sm font-medium shadow-soft hover:brightness-105 transition"
+            >
+              <CalendarCheck className="size-4" />
+              Reservar turno
+            </button>
+            <Link
+              to="/login"
+              className="text-xs text-muted-foreground hover:text-foreground transition px-2 py-1 rounded-md"
+              aria-label="Acceso administrativo"
+            >
+              Iniciar sesión
+            </Link>
+          </div>
         </div>
       </header>
 
