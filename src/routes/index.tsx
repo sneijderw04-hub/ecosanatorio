@@ -54,9 +54,12 @@ function Index() {
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [notes, setNotes] = useState("");
   const [studyId, setStudyId] = useState("");
   const [date, setDate] = useState("");
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+
 
   const configQ = useQuery({
     queryKey: ["public-config"],
