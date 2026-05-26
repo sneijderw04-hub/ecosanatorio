@@ -10,9 +10,12 @@ import {
   Stethoscope,
   User,
   Mail,
+  Phone,
+  MessageSquare,
   FileText,
   Info,
 } from "lucide-react";
+
 import { toast } from "sonner";
 import {
   createReservation,
