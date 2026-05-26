@@ -167,6 +167,7 @@ export function formatReservationEmails(opts: {
   date: string;
   slot_time: string;
   notes: string;
+  manage_url?: string;
 }) {
   const dateLabel = (() => {
     const [y, m, d] = opts.date.split("-").map(Number);
@@ -178,6 +179,10 @@ export function formatReservationEmails(opts: {
     });
   })();
 
+  const manageBlockAdmin = opts.manage_url
+    ? ["", `Gestión del turno (link privado): ${opts.manage_url}`]
+    : [];
+
   const adminBody = [
     "Se reservó un nuevo turno de ecografía.",
     "",
@@ -188,7 +193,18 @@ export function formatReservationEmails(opts: {
     `Fecha: ${dateLabel}`,
     `Hora: ${opts.slot_time}`,
     `Observaciones: ${opts.notes || "—"}`,
+    ...manageBlockAdmin,
   ].join("\n");
+
+  const manageBlockPatient = opts.manage_url
+    ? [
+        "",
+        "👉 Gestionar mi turno (ver, cancelar o reprogramar):",
+        opts.manage_url,
+        "",
+        "Este enlace es personal y privado. No lo compartas.",
+      ]
+    : ["", "Si necesitás cancelar o reprogramar, respondé a este correo."];
 
   const patientBody = [
     `Hola ${opts.patient_name},`,
@@ -198,8 +214,7 @@ export function formatReservationEmails(opts: {
     `• Estudio: ${opts.study_name}`,
     `• Fecha: ${dateLabel}`,
     `• Hora: ${opts.slot_time}`,
-    "",
-    "Si necesitás cancelar o reprogramar, respondé a este correo.",
+    ...manageBlockPatient,
     "",
     "Gracias,",
     "Centro de Ecografía — Alderete Agustín",
