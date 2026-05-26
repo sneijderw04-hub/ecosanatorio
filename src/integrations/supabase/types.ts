@@ -40,6 +40,7 @@ export type Database = {
           created_at: string
           date: string
           id: string
+          manage_token: string
           notes: string
           patient_email: string
           patient_name: string
@@ -52,6 +53,7 @@ export type Database = {
           created_at?: string
           date: string
           id?: string
+          manage_token?: string
           notes?: string
           patient_email: string
           patient_name: string
@@ -64,6 +66,7 @@ export type Database = {
           created_at?: string
           date?: string
           id?: string
+          manage_token?: string
           notes?: string
           patient_email?: string
           patient_name?: string
