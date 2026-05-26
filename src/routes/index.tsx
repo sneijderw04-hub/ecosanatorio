@@ -10,9 +10,12 @@ import {
   Stethoscope,
   User,
   Mail,
+  Phone,
+  MessageSquare,
   FileText,
   Info,
 } from "lucide-react";
+
 import { toast } from "sonner";
 import {
   createReservation,
@@ -51,9 +54,12 @@ function Index() {
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [notes, setNotes] = useState("");
   const [studyId, setStudyId] = useState("");
   const [date, setDate] = useState("");
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+
 
   const configQ = useQuery({
     queryKey: ["public-config"],
@@ -97,17 +103,21 @@ function Index() {
           study_id: studyId,
           patient_name: name,
           patient_email: email,
+          patient_phone: phone,
+          notes,
         },
       }),
     onSuccess: () => {
       toast.success("¡Turno reservado!", {
-        description: `${date} a las ${selectedSlot}`,
+        description: `${date} a las ${selectedSlot} — te enviamos la confirmación por email.`,
       });
       setSelectedSlot(null);
+      setNotes("");
       qc.invalidateQueries({ queryKey: ["day-slots", date] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
+
 
   const canSubmit =
     !!name.trim() &&
@@ -250,8 +260,19 @@ function Index() {
                     className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
                   />
                 </Field>
+                <Field label="Teléfono" icon={Phone}>
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    maxLength={40}
+                    placeholder="Ej: 341 555 5555"
+                    className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
+                  />
+                </Field>
               </div>
             </fieldset>
+
 
             <fieldset className="rounded-2xl bg-muted/60 p-5">
               <legend className="px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -280,7 +301,21 @@ function Index() {
                   </div>
                 )}
               </div>
+              <div className="mt-4">
+                <Field label="Observaciones (opcional)" icon={MessageSquare}>
+                  <textarea
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    maxLength={500}
+                    rows={3}
+                    placeholder="Cualquier dato que quieras dejar (orden médica, síntomas, etc.)"
+                    className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition resize-none"
+                  />
+                </Field>
+              </div>
             </fieldset>
+
+
 
             <fieldset className="rounded-2xl bg-muted/60 p-5">
               <legend className="px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">

@@ -40,8 +40,10 @@ export type Database = {
           created_at: string
           date: string
           id: string
+          notes: string
           patient_email: string
           patient_name: string
+          patient_phone: string
           slot_time: string
           status: string
           study_id: string | null
@@ -50,8 +52,10 @@ export type Database = {
           created_at?: string
           date: string
           id?: string
+          notes?: string
           patient_email: string
           patient_name: string
+          patient_phone?: string
           slot_time: string
           status?: string
           study_id?: string | null
@@ -60,8 +64,10 @@ export type Database = {
           created_at?: string
           date?: string
           id?: string
+          notes?: string
           patient_email?: string
           patient_name?: string
+          patient_phone?: string
           slot_time?: string
           status?: string
           study_id?: string | null
