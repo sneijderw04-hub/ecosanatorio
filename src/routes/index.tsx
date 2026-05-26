@@ -301,7 +301,21 @@ function Index() {
                   </div>
                 )}
               </div>
+              <div className="mt-4">
+                <Field label="Observaciones (opcional)" icon={MessageSquare}>
+                  <textarea
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    maxLength={500}
+                    rows={3}
+                    placeholder="Cualquier dato que quieras dejar (orden médica, síntomas, etc.)"
+                    className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition resize-none"
+                  />
+                </Field>
+              </div>
             </fieldset>
+
+
 
             <fieldset className="rounded-2xl bg-muted/60 p-5">
               <legend className="px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
