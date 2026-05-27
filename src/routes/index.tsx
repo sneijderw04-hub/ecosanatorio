@@ -22,6 +22,7 @@ import {
   getDaySlots,
   getPublicConfig,
 } from "@/lib/booking.functions";
+import { BodySelector } from "@/components/BodySelector";
 
 export const Route = createFileRoute("/")({
   component: Index,
@@ -278,6 +279,13 @@ function Index() {
               <legend className="px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Tipo de estudio
               </legend>
+              <div className="mt-2 mb-4">
+                <BodySelector
+                  studies={configQ.data?.studies ?? []}
+                  selectedStudyId={studyId}
+                  onSelectStudy={setStudyId}
+                />
+              </div>
               <div className="mt-2">
                 <Field label="¿Qué ecografía necesitás?" icon={FileText}>
                   <select
