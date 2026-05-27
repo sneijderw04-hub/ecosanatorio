@@ -22,6 +22,7 @@ import {
   getDaySlots,
   getPublicConfig,
 } from "@/lib/booking.functions";
+import { BodySelector } from "@/components/BodySelector";
 
 export const Route = createFileRoute("/")({
   component: Index,
