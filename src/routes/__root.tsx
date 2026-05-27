@@ -77,18 +77,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "EcografiasSanatorio.com" },
-      { name: "description", content: "Ecografias del Sanatorio del Rosario
-Belgrano 139" },
+      { name: "description", content: "Ecografias del Sanatorio del Rosario - Belgrano 139" },
       { name: "author", content: "Lovable" },
       { property: "og:title", content: "EcografiasSanatorio.com" },
-      { property: "og:description", content: "Ecografias del Sanatorio del Rosario
-Belgrano 139" },
+      { property: "og:description", content: "Ecografias del Sanatorio del Rosario - Belgrano 139" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "twitter:site", content: "@Lovable" },
       { name: "twitter:title", content: "EcografiasSanatorio.com" },
-      { name: "twitter:description", content: "Ecografias del Sanatorio del Rosario
-Belgrano 139" },
+      { name: "twitter:description", content: "Ecografias del Sanatorio del Rosario - Belgrano 139" },
       { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/bfe44505-979b-4fad-80ee-fb3c0608f6f5/id-preview-cfe7a6ae--a42c356a-9c89-4668-a2c0-0b9a03f5ebae.lovable.app-1779858376899.png" },
       { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/bfe44505-979b-4fad-80ee-fb3c0608f6f5/id-preview-cfe7a6ae--a42c356a-9c89-4668-a2c0-0b9a03f5ebae.lovable.app-1779858376899.png" },
     ],
