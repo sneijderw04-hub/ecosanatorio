@@ -180,19 +180,19 @@ export function formatReservationEmails(opts: {
   })();
 
   const manageBlockAdmin = opts.manage_url
-    ? ["", `Gestión del turno (link privado): ${opts.manage_url}`]
+    ? ["", `🔗 Gestión del turno (link privado): ${opts.manage_url}`]
     : [];
 
   const adminBody = [
-    "Se reservó un nuevo turno de ecografía.",
+    "📋 Nuevo turno de ecografía reservado",
     "",
-    `Nombre: ${opts.patient_name}`,
-    `Email: ${opts.patient_email}`,
-    `Teléfono: ${opts.patient_phone || "—"}`,
-    `Estudio: ${opts.study_name}`,
-    `Fecha: ${dateLabel}`,
-    `Hora: ${opts.slot_time}`,
-    `Observaciones: ${opts.notes || "—"}`,
+    `👤 Nombre: ${opts.patient_name}`,
+    `📧 Email: ${opts.patient_email}`,
+    `📞 Teléfono: ${opts.patient_phone || "—"}`,
+    `🩺 Estudio: ${opts.study_name}`,
+    `📅 Fecha: ${dateLabel}`,
+    `🕒 Hora: ${opts.slot_time}`,
+    `📝 Observaciones: ${opts.notes || "—"}`,
     ...manageBlockAdmin,
   ].join("\n");
 
@@ -202,22 +202,27 @@ export function formatReservationEmails(opts: {
         "👉 Gestionar mi turno (ver, cancelar o reprogramar):",
         opts.manage_url,
         "",
-        "Este enlace es personal y privado. No lo compartas.",
+        "🔒 Este enlace es personal y privado. No lo compartas.",
       ]
-    : ["", "Si necesitás cancelar o reprogramar, respondé a este correo."];
+    : [
+        "",
+        "📍 En caso de necesitar cambios o consultas, podés responder directamente este correo.",
+      ];
 
   const patientBody = [
-    `Hola ${opts.patient_name},`,
+    `Hola ${opts.patient_name} 👋`,
     "",
-    "Confirmamos tu turno de ecografía en Sanatorio Del Rosario:",
+    "Tu turno de ecografía fue reservado correctamente en Sanatorio Del Rosario ✅",
     "",
-    `• Estudio: ${opts.study_name}`,
-    `• Fecha: ${dateLabel}`,
-    `• Hora: ${opts.slot_time}`,
+    `🩺 Estudio: ${opts.study_name}`,
+    `📅 Fecha: ${dateLabel}`,
+    `🕒 Hora: ${opts.slot_time}`,
     ...manageBlockPatient,
     "",
-    "Gracias,",
-    "Centro de Ecografía — Alderete Agustín",
+    "Muchas gracias 😊",
+    "",
+    "Sala de Ecografía",
+    "Atte: Alderete Agustín",
   ].join("\n");
 
   return {
