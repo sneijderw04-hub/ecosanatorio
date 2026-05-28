@@ -43,7 +43,7 @@ export const Route = createFileRoute("/_authenticated/admin")({
 });
 
 const DAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
-type Tab = "reservas" | "estudios" | "horarios" | "bloqueadas";
+type Tab = "reservas" | "estudios" | "horarios" | "bloqueadas" | "ajustes";
 
 function AdminPage() {
   const navigate = useNavigate();
