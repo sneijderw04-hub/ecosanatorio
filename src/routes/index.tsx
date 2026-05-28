@@ -60,6 +60,14 @@ function Index() {
   const [studyId, setStudyId] = useState("");
   const [date, setDate] = useState("");
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+  const [confirmedData, setConfirmedData] = useState<{
+    name: string;
+    studyName: string;
+    date: string;
+    slot: string;
+    preparation?: string;
+    notes?: string;
+  } | null>(null);
 
 
   const configQ = useQuery({
