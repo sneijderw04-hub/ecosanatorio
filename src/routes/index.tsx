@@ -120,6 +120,14 @@ function Index() {
       toast.success("¡Turno reservado!", {
         description: `${date} a las ${selectedSlot} — te enviamos la confirmación por email.`,
       });
+      setConfirmedData({
+        name,
+        studyName: selectedStudy?.name ?? "",
+        date,
+        slot: selectedSlot!,
+        preparation: selectedStudy?.preparation || undefined,
+        notes: notes || undefined,
+      });
       setSelectedSlot(null);
       setNotes("");
       qc.invalidateQueries({ queryKey: ["day-slots", date] });
