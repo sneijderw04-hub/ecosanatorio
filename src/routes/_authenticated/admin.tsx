@@ -109,6 +109,7 @@ function AdminPage() {
             ["estudios", "Estudios"],
             ["horarios", "Horarios"],
             ["bloqueadas", "Fechas bloqueadas"],
+            ["ajustes", "Ajustes"],
           ] as [Tab, string][]).map(([id, label]) => (
             <button
               key={id}
@@ -129,6 +130,7 @@ function AdminPage() {
         {tab === "estudios" && <StudiesPanel />}
         {tab === "horarios" && <SchedulePanel />}
         {tab === "bloqueadas" && <BlockedDatesPanel />}
+        {tab === "ajustes" && <SettingsPanel />}
       </div>
     </div>
   );
