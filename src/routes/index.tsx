@@ -475,14 +475,17 @@ function Index() {
   );
 }
 
-function buildWhatsAppLink(data: {
-  name: string;
-  studyName: string;
-  date: string;
-  slot: string;
-  preparation?: string;
-  notes?: string;
-}): string {
+function buildWhatsAppLink(
+  number: string,
+  data: {
+    name: string;
+    studyName: string;
+    date: string;
+    slot: string;
+    preparation?: string;
+    notes?: string;
+  },
+): string {
   const parts: string[] = [
     "Hola, confirmo mi turno de ecografía.",
     "",
@@ -503,7 +506,8 @@ function buildWhatsAppLink(data: {
   parts.push("", "Confirmo asistencia.");
 
   const text = parts.join("\n");
-  return `https://wa.me/5493876566465?text=${encodeURIComponent(text)}`;
+  const clean = number.replace(/[^0-9]/g, "");
+  return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
 }
 
 function Field({
