@@ -17,7 +17,7 @@ function getBaseUrl(): string {
 // ---------- PUBLIC ----------
 
 export const getPublicConfig = createServerFn({ method: "GET" }).handler(async () => {
-  const [studies, schedule, blocked] = await Promise.all([
+  const [studies, schedule, blocked, waSetting] = await Promise.all([
     supabaseAdmin
       .from("study_types")
       .select("id, name, preparation")
@@ -28,6 +28,7 @@ export const getPublicConfig = createServerFn({ method: "GET" }).handler(async (
       .select("weekday, start_time, end_time, interval_minutes, active")
       .eq("active", true),
     supabaseAdmin.from("blocked_dates").select("date, reason"),
+    supabaseAdmin.from("app_settings").select("value").eq("key", "whatsapp_number").maybeSingle(),
   ]);
   if (studies.error) throw new Error(studies.error.message);
   if (schedule.error) throw new Error(schedule.error.message);
@@ -36,8 +37,50 @@ export const getPublicConfig = createServerFn({ method: "GET" }).handler(async (
     studies: studies.data ?? [],
     schedule: schedule.data ?? [],
     blockedDates: (blocked.data ?? []).map((b) => b.date),
+    whatsappNumber: (waSetting.data?.value ?? "").trim(),
   };
 });
+
+// ---------- ADMIN: settings ----------
+
+export const adminGetWhatsappNumber = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.userId);
+    const { data, error } = await supabaseAdmin
+      .from("app_settings")
+      .select("value")
+      .eq("key", "whatsapp_number")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return { number: (data?.value ?? "").trim() };
+  });
+
+export const adminSetWhatsappNumber = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        number: z
+          .string()
+          .trim()
+          .max(20)
+          .regex(/^[0-9]*$/, "Solo dígitos (sin +, espacios ni guiones).")
+          .refine((v) => v === "" || v.length >= 8, "Número demasiado corto."),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const { error } = await supabaseAdmin
+      .from("app_settings")
+      .upsert(
+        { key: "whatsapp_number", value: data.number, updated_at: new Date().toISOString() },
+        { onConflict: "key" },
+      );
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
 
 export const getDaySlots = createServerFn({ method: "POST" })
   .inputValidator((input) => z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(input))

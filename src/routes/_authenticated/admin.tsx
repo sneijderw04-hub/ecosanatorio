@@ -20,11 +20,13 @@ import {
   adminAddBlockedDate,
   adminCancelReservation,
   adminDeleteStudy,
+  adminGetWhatsappNumber,
   adminListBlockedDates,
   adminListReservations,
   adminListSchedule,
   adminListStudies,
   adminRemoveBlockedDate,
+  adminSetWhatsappNumber,
   adminUpsertSchedule,
   adminUpsertStudy,
   adminWhoAmI,
@@ -41,7 +43,7 @@ export const Route = createFileRoute("/_authenticated/admin")({
 });
 
 const DAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
-type Tab = "reservas" | "estudios" | "horarios" | "bloqueadas";
+type Tab = "reservas" | "estudios" | "horarios" | "bloqueadas" | "ajustes";
 
 function AdminPage() {
   const navigate = useNavigate();
@@ -107,6 +109,7 @@ function AdminPage() {
             ["estudios", "Estudios"],
             ["horarios", "Horarios"],
             ["bloqueadas", "Fechas bloqueadas"],
+            ["ajustes", "Ajustes"],
           ] as [Tab, string][]).map(([id, label]) => (
             <button
               key={id}
@@ -127,6 +130,7 @@ function AdminPage() {
         {tab === "estudios" && <StudiesPanel />}
         {tab === "horarios" && <SchedulePanel />}
         {tab === "bloqueadas" && <BlockedDatesPanel />}
+        {tab === "ajustes" && <SettingsPanel />}
       </div>
     </div>
   );
@@ -563,6 +567,71 @@ function BlockedDatesPanel() {
               </button>
             </div>
           ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------- AJUSTES ----------
+function SettingsPanel() {
+  const qc = useQueryClient();
+  const getFn = useServerFn(adminGetWhatsappNumber);
+  const setFn = useServerFn(adminSetWhatsappNumber);
+  const q = useQuery({ queryKey: ["admin-whatsapp-number"], queryFn: () => getFn() });
+  const [value, setValue] = useState<string | null>(null);
+
+  const current = q.data?.number ?? "";
+  const editing = value !== null ? value : current;
+
+  const saveMut = useMutation({
+    mutationFn: (number: string) => setFn({ data: { number } }),
+    onSuccess: () => {
+      toast.success("Número guardado.");
+      setValue(null);
+      qc.invalidateQueries({ queryKey: ["admin-whatsapp-number"] });
+      qc.invalidateQueries({ queryKey: ["public-config"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <Card>
+      <h2 className="text-lg font-semibold mb-1">Ajustes</h2>
+      <p className="text-sm text-muted-foreground mb-4">
+        Número de WhatsApp usado para que los pacientes confirmen su turno.
+      </p>
+
+      <label className="block text-sm font-medium mb-2">
+        Número de WhatsApp para confirmaciones
+      </label>
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input
+          type="text"
+          inputMode="numeric"
+          placeholder="Ej: 5493876566465 (sin +, sin espacios)"
+          value={editing}
+          onChange={(e) => setValue(e.target.value.replace(/[^0-9]/g, ""))}
+          className="flex-1 rounded-xl border border-border bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+        />
+        <button
+          type="button"
+          disabled={saveMut.isPending || editing === current || editing.length < 8}
+          onClick={() => saveMut.mutate(editing)}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground px-4 py-2 text-sm font-medium disabled:opacity-50"
+        >
+          <Save className="size-4" />
+          {saveMut.isPending ? "Guardando…" : "Guardar"}
+        </button>
+      </div>
+
+      <p className="text-xs text-muted-foreground mt-3">
+        Formato internacional sin signos. Ejemplo Argentina: <code>54</code> + 9 + código de área + número.
+      </p>
+
+      {!current && (
+        <div className="mt-4 rounded-xl border border-busy/40 bg-busy/10 p-3 text-xs text-busy-foreground">
+          No hay número configurado. El botón de WhatsApp se mantendrá oculto hasta que cargues uno.
         </div>
       )}
     </Card>
