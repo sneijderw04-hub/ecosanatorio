@@ -1,0 +1,1 @@
+DROP POLICY IF EXISTS public_read_app_settings ON public.app_settings;
