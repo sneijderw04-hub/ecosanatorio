@@ -15,6 +15,9 @@ import {
   Save,
   X,
   Ban,
+  Check,
+  Clock,
+  CalendarDays,
 } from "lucide-react";
 import {
   adminAddBlockedDate,
@@ -25,6 +28,7 @@ import {
   adminListReservations,
   adminListSchedule,
   adminListStudies,
+  adminMarkAttended,
   adminRemoveBlockedDate,
   adminSetWhatsappNumber,
   adminUpsertSchedule,
@@ -141,11 +145,50 @@ function Card({ children }: { children: React.ReactNode }) {
 }
 
 // ---------- RESERVAS ----------
+
+type ResRow = {
+  id: string;
+  date: string;
+  slot_time: string;
+  patient_name: string;
+  patient_email: string;
+  status: string;
+  created_at: string;
+  study?: { id: string; name: string } | null;
+};
+type ResTab = "activos" | "atendidos" | "historial";
+
+function StatusBadge({ status }: { status: string }) {
+  const map: Record<string, string> = {
+    active: "bg-mint/50 text-foreground",
+    attended: "bg-primary/25 text-primary-foreground",
+    cancelled: "bg-busy/30 text-busy-foreground",
+  };
+  const label: Record<string, string> = {
+    active: "Confirmado",
+    attended: "Atendido",
+    cancelled: "Cancelado",
+  };
+  return (
+    <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${map[status] ?? "bg-muted"}`}>
+      {label[status] ?? status}
+    </span>
+  );
+}
+
+function formatDateLabel(d: string) {
+  const [y, m, day] = d.split("-");
+  return `${day}-${m}-${y}`;
+}
+
 function ReservationsPanel() {
   const qc = useQueryClient();
   const listFn = useServerFn(adminListReservations);
   const cancelFn = useServerFn(adminCancelReservation);
+  const attendFn = useServerFn(adminMarkAttended);
   const q = useQuery({ queryKey: ["admin-reservations"], queryFn: () => listFn() });
+  const [tab, setTab] = useState<ResTab>("activos");
+
   const cancelMut = useMutation({
     mutationFn: (id: string) => cancelFn({ data: { id } }),
     onSuccess: () => {
@@ -155,66 +198,219 @@ function ReservationsPanel() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const attendMut = useMutation({
+    mutationFn: (id: string) => attendFn({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Paciente marcado como atendido");
+      qc.invalidateQueries({ queryKey: ["admin-reservations"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const all = (q.data?.reservations ?? []) as ResRow[];
+  const active = all.filter((r) => r.status === "active");
+  const attended = all.filter((r) => r.status === "attended");
+  const cancelled = all.filter((r) => r.status === "cancelled");
+
+  const todayStr = (() => {
+    const n = new Date();
+    return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+  })();
+  const activeToday = active.filter((r) => r.date === todayStr);
+  const nextAppt = [...active].sort((a, b) =>
+    a.date === b.date ? a.slot_time.localeCompare(b.slot_time) : a.date.localeCompare(b.date),
+  )[0];
+
+  // group attended by date (desc)
+  const attendedByDate = (() => {
+    const groups: Record<string, ResRow[]> = {};
+    for (const r of attended) (groups[r.date] ??= []).push(r);
+    return Object.keys(groups)
+      .sort((a, b) => b.localeCompare(a))
+      .map((date) => ({
+        date,
+        rows: groups[date].sort((a, b) => a.slot_time.localeCompare(b.slot_time)),
+      }));
+  })();
+
   return (
-    <Card>
-      <div className="flex items-center gap-2 mb-4">
-        <CalendarCheck className="size-5 text-primary-foreground" />
-        <h2 className="text-lg font-semibold">Reservas</h2>
-      </div>
-      {q.isLoading ? (
-        <p className="text-sm text-muted-foreground">Cargando…</p>
-      ) : (q.data?.reservations ?? []).length === 0 ? (
-        <p className="text-sm text-muted-foreground">No hay reservas todavía.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-xs uppercase text-muted-foreground">
-              <tr>
-                <th className="text-left py-2 pr-3">Fecha</th>
-                <th className="text-left py-2 pr-3">Hora</th>
-                <th className="text-left py-2 pr-3">Paciente</th>
-                <th className="text-left py-2 pr-3">Email</th>
-                <th className="text-left py-2 pr-3">Estudio</th>
-                <th className="text-left py-2 pr-3">Estado</th>
-                <th className="py-2"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {q.data!.reservations.map((r) => (
-                <tr key={r.id} className="border-t border-border">
-                  <td className="py-2 pr-3">{r.date}</td>
-                  <td className="py-2 pr-3">{r.slot_time.slice(0, 5)}</td>
-                  <td className="py-2 pr-3">{r.patient_name}</td>
-                  <td className="py-2 pr-3">{r.patient_email}</td>
-                  <td className="py-2 pr-3">{r.study?.name ?? "—"}</td>
-                  <td className="py-2 pr-3">
-                    <span
-                      className={
-                        r.status === "active"
-                          ? "rounded-full bg-mint/40 px-2 py-0.5 text-xs"
-                          : "rounded-full bg-busy/30 px-2 py-0.5 text-xs"
-                      }
-                    >
-                      {r.status === "active" ? "Activo" : "Cancelado"}
-                    </span>
-                  </td>
-                  <td className="py-2 text-right">
-                    {r.status === "active" && (
-                      <button
-                        onClick={() => cancelMut.mutate(r.id)}
-                        className="inline-flex items-center gap-1 text-xs rounded-full bg-busy/30 text-busy-foreground px-3 py-1 hover:brightness-95"
-                      >
-                        <Ban className="size-3" /> Cancelar
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <div className="space-y-5">
+      {/* Summary cards */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="rounded-2xl bg-white border border-border shadow-soft p-5">
+          <div className="flex items-center gap-2 text-muted-foreground text-xs uppercase tracking-wide">
+            <Clock className="size-4" /> Próximo turno
+          </div>
+          {nextAppt ? (
+            <div className="mt-2">
+              <p className="text-2xl font-semibold">{nextAppt.slot_time.slice(0, 5)}</p>
+              <p className="text-sm text-foreground mt-0.5">{nextAppt.patient_name}</p>
+              <p className="text-xs text-muted-foreground">
+                {nextAppt.study?.name ?? "—"} · {formatDateLabel(nextAppt.date)}
+              </p>
+            </div>
+          ) : (
+            <p className="mt-2 text-sm text-muted-foreground">Sin turnos próximos.</p>
+          )}
         </div>
-      )}
-    </Card>
+        <div className="rounded-2xl bg-white border border-border shadow-soft p-5">
+          <div className="flex items-center gap-2 text-muted-foreground text-xs uppercase tracking-wide">
+            <CalendarDays className="size-4" /> Turnos activos hoy
+          </div>
+          <p className="mt-2 text-2xl font-semibold">{activeToday.length}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {active.length} activos en total
+          </p>
+        </div>
+      </div>
+
+      <Card>
+        <div className="flex items-center gap-2 mb-4">
+          <CalendarCheck className="size-5 text-primary-foreground" />
+          <h2 className="text-lg font-semibold">Reservas</h2>
+        </div>
+
+        {/* Sub-tabs */}
+        <div className="flex flex-wrap gap-2 mb-4">
+          {([
+            ["activos", `Turnos activos (${active.length})`],
+            ["atendidos", `Atendidos (${attended.length})`],
+            ["historial", `Cancelados / Historial (${cancelled.length})`],
+          ] as [ResTab, string][]).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setTab(id)}
+              className={[
+                "rounded-full px-3.5 py-1.5 text-xs font-medium border transition",
+                tab === id
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-white text-foreground border-border hover:bg-muted",
+              ].join(" ")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {q.isLoading ? (
+          <p className="text-sm text-muted-foreground">Cargando…</p>
+        ) : tab === "activos" ? (
+          active.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No hay turnos activos.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="text-left py-2 pr-3">Fecha</th>
+                    <th className="text-left py-2 pr-3">Hora</th>
+                    <th className="text-left py-2 pr-3">Paciente</th>
+                    <th className="text-left py-2 pr-3">Email</th>
+                    <th className="text-left py-2 pr-3">Estudio</th>
+                    <th className="text-left py-2 pr-3">Estado</th>
+                    <th className="text-right py-2">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {active.map((r) => (
+                    <tr key={r.id} className="border-t border-border">
+                      <td className="py-2 pr-3">{formatDateLabel(r.date)}</td>
+                      <td className="py-2 pr-3">{r.slot_time.slice(0, 5)}</td>
+                      <td className="py-2 pr-3">{r.patient_name}</td>
+                      <td className="py-2 pr-3">{r.patient_email}</td>
+                      <td className="py-2 pr-3">{r.study?.name ?? "—"}</td>
+                      <td className="py-2 pr-3"><StatusBadge status={r.status} /></td>
+                      <td className="py-2">
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={() => attendMut.mutate(r.id)}
+                            disabled={attendMut.isPending}
+                            title="Marcar como atendido"
+                            className="inline-flex items-center gap-1 text-xs rounded-full bg-mint/50 text-foreground px-3 py-1 hover:brightness-95 disabled:opacity-50"
+                          >
+                            <Check className="size-3" /> Atendido
+                          </button>
+                          <button
+                            onClick={() => cancelMut.mutate(r.id)}
+                            className="inline-flex items-center gap-1 text-xs rounded-full bg-busy/30 text-busy-foreground px-3 py-1 hover:brightness-95"
+                          >
+                            <Ban className="size-3" /> Cancelar
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : tab === "atendidos" ? (
+          attended.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Todavía no hay turnos atendidos.</p>
+          ) : (
+            <div className="space-y-5">
+              {attendedByDate.map((group) => (
+                <div key={group.date}>
+                  <div className="flex items-center gap-3 mb-2">
+                    <span className="h-px flex-1 bg-border" />
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {formatDateLabel(group.date)}
+                    </span>
+                    <span className="h-px flex-1 bg-border" />
+                  </div>
+                  <div className="space-y-2">
+                    {group.rows.map((r) => (
+                      <div
+                        key={r.id}
+                        className="flex items-center gap-3 rounded-xl border border-border p-3"
+                      >
+                        <span className="text-sm font-medium w-14">{r.slot_time.slice(0, 5)}</span>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium truncate">{r.patient_name}</p>
+                          <p className="text-xs text-muted-foreground truncate">
+                            {r.study?.name ?? "—"}
+                          </p>
+                        </div>
+                        <StatusBadge status={r.status} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        ) : cancelled.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No hay turnos cancelados.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-xs uppercase text-muted-foreground">
+                <tr>
+                  <th className="text-left py-2 pr-3">Fecha</th>
+                  <th className="text-left py-2 pr-3">Hora</th>
+                  <th className="text-left py-2 pr-3">Paciente</th>
+                  <th className="text-left py-2 pr-3">Email</th>
+                  <th className="text-left py-2 pr-3">Estudio</th>
+                  <th className="text-left py-2 pr-3">Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cancelled.map((r) => (
+                  <tr key={r.id} className="border-t border-border">
+                    <td className="py-2 pr-3">{formatDateLabel(r.date)}</td>
+                    <td className="py-2 pr-3">{r.slot_time.slice(0, 5)}</td>
+                    <td className="py-2 pr-3">{r.patient_name}</td>
+                    <td className="py-2 pr-3">{r.patient_email}</td>
+                    <td className="py-2 pr-3">{r.study?.name ?? "—"}</td>
+                    <td className="py-2 pr-3"><StatusBadge status={r.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </div>
   );
 }
 
