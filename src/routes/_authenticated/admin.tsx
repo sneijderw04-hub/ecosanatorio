@@ -145,7 +145,7 @@ function Card({ children }: { children: React.ReactNode }) {
 }
 
 // ---------- RESERVAS ----------
-type ResStatus = "active" | "attended" | "cancelled";
+
 type ResRow = {
   id: string;
   date: string;
