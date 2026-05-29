@@ -287,6 +287,20 @@ export const adminCancelReservation = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const adminMarkAttended = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const { error } = await supabaseAdmin
+      .from("reservations")
+      .update({ status: "attended" })
+      .eq("id", data.id)
+      .eq("status", "active");
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
 export const adminListStudies = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
