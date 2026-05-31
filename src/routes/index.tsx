@@ -53,6 +53,7 @@ function Index() {
   const getSlotsFn = useServerFn(getDaySlots);
   const createReservationFn = useServerFn(createReservation);
 
+  const [profile, setProfile] = useState<"patient" | "admin" | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -65,6 +66,7 @@ function Index() {
     studyName: string;
     date: string;
     slot: string;
+    phone?: string;
     preparation?: string;
     notes?: string;
   } | null>(null);
