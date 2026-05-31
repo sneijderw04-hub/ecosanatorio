@@ -158,6 +158,51 @@ function Index() {
     return days.slice(0, -1).join(", ") + " y " + days[days.length - 1];
   }, [allowedWeekdays]);
 
+  if (!profile) {
+    return (
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center px-5 py-12">
+        <div className="w-full max-w-md text-center">
+          <div className="mx-auto size-12 rounded-2xl bg-primary/30 flex items-center justify-center">
+            <Stethoscope className="size-6 text-primary-foreground" strokeWidth={2.2} />
+          </div>
+          <h1 className="mt-5 text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
+            Bienvenido al sistema de turnos 👋🏻
+          </h1>
+          <p className="mt-2 text-base text-muted-foreground">¿Cómo desea continuar?</p>
+
+          <div className="mt-8 grid grid-cols-1 gap-4">
+            <button
+              type="button"
+              onClick={() => setProfile("patient")}
+              className="group rounded-2xl border border-border bg-white p-6 text-left shadow-card hover:border-primary hover:shadow-soft transition flex items-center gap-4"
+            >
+              <span className="text-3xl">👤</span>
+              <span>
+                <span className="block font-semibold text-foreground">Soy paciente</span>
+                <span className="block text-sm text-muted-foreground">
+                  Reservá tu turno de ecografía.
+                </span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setProfile("admin")}
+              className="group rounded-2xl border border-border bg-white p-6 text-left shadow-card hover:border-primary hover:shadow-soft transition flex items-center gap-4"
+            >
+              <span className="text-3xl">🏥</span>
+              <span>
+                <span className="block font-semibold text-foreground">Personal administrativo</span>
+                <span className="block text-sm text-muted-foreground">
+                  Cargá un turno y confirmá al teléfono del paciente.
+                </span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-white">
       <header className="sticky top-0 z-20 bg-white/85 backdrop-blur-md border-b border-border">
