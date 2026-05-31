@@ -477,17 +477,28 @@ function Index() {
               Te confirmaremos el turno a tu email.
             </p>
 
-            {confirmedData && (
+            {confirmedData && (() => {
+              const targetNumber =
+                profile === "admin"
+                  ? confirmedData.phone
+                  : configQ.data?.whatsappNumber;
+              const unavailableMsg =
+                profile === "admin"
+                  ? "No hay teléfono del paciente cargado para enviar la confirmación."
+                  : "La confirmación por WhatsApp no está disponible por el momento.";
+              return (
               <div className="rounded-2xl border border-border bg-white p-5 shadow-card mt-4">
                 <p className="text-sm font-medium text-foreground mb-1">
                   ¿Querés confirmar también por WhatsApp?
                 </p>
                 <p className="text-xs text-muted-foreground mb-4">
-                  Es opcional. Tu turno ya está reservado.
+                  {profile === "admin"
+                    ? "Se enviará el mensaje al teléfono del paciente."
+                    : "Es opcional. Tu turno ya está reservado."}
                 </p>
-                {configQ.data?.whatsappNumber ? (
+                {targetNumber ? (
                   <a
-                    href={buildWhatsAppLink(configQ.data.whatsappNumber, confirmedData)}
+                    href={buildWhatsAppLink(targetNumber, confirmedData)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] text-white px-6 py-3 text-sm font-semibold shadow-soft hover:brightness-105 transition"
@@ -504,8 +515,12 @@ function Index() {
                   </a>
                 ) : (
                   <p className="text-xs text-muted-foreground italic">
-                    La confirmación por WhatsApp no está disponible por el momento.
+                    {unavailableMsg}
                   </p>
+                )}
+              </div>
+              );
+            })()}
                 )}
               </div>
             )}
