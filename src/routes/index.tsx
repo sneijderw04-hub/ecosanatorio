@@ -162,6 +162,70 @@ function Index() {
     return days.slice(0, -1).join(", ") + " y " + days[days.length - 1];
   }, [allowedWeekdays]);
 
+  if (askingPin) {
+    return (
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center px-5 py-12">
+        <div className="w-full max-w-sm text-center">
+          <div className="mx-auto size-12 rounded-2xl bg-primary/30 flex items-center justify-center">
+            <Stethoscope className="size-6 text-primary-foreground" strokeWidth={2.2} />
+          </div>
+          <h1 className="mt-5 text-xl font-semibold tracking-tight text-foreground">
+            Acceso administrativo
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">Ingresá el PIN para continuar.</p>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (pin === ADMIN_PIN) {
+                setProfile("admin");
+                setAskingPin(false);
+                setPin("");
+                setPinError(false);
+              } else {
+                setPinError(true);
+              }
+            }}
+            className="mt-6 space-y-3"
+          >
+            <input
+              type="password"
+              inputMode="numeric"
+              autoFocus
+              value={pin}
+              onChange={(e) => {
+                setPin(e.target.value);
+                setPinError(false);
+              }}
+              placeholder="••••"
+              className="w-full text-center tracking-[0.5em] text-lg bg-white rounded-xl border border-border px-3.5 py-3 outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
+            />
+            {pinError && (
+              <p className="text-sm text-destructive">PIN incorrecto. Intentá de nuevo.</p>
+            )}
+            <button
+              type="submit"
+              className="w-full rounded-full bg-primary text-primary-foreground px-6 py-3 text-sm font-semibold shadow-soft hover:brightness-105 transition"
+            >
+              Ingresar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAskingPin(false);
+                setPin("");
+                setPinError(false);
+              }}
+              className="w-full text-xs text-muted-foreground hover:text-foreground transition"
+            >
+              Volver
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   if (!profile) {
     return (
       <div className="min-h-screen bg-white flex flex-col items-center justify-center px-5 py-12">
@@ -190,7 +254,11 @@ function Index() {
             </button>
             <button
               type="button"
-              onClick={() => setProfile("admin")}
+              onClick={() => {
+                setAskingPin(true);
+                setPin("");
+                setPinError(false);
+              }}
               className="group rounded-2xl border border-border bg-white p-6 text-left shadow-card hover:border-primary hover:shadow-soft transition flex items-center gap-4"
             >
               <span className="text-3xl">🏥</span>
