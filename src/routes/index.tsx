@@ -54,6 +54,10 @@ function Index() {
   const createReservationFn = useServerFn(createReservation);
 
   const [profile, setProfile] = useState<"patient" | "admin" | null>(null);
+  const [askingPin, setAskingPin] = useState(false);
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState(false);
+  const ADMIN_PIN = "2000";
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
