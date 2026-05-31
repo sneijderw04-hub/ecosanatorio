@@ -127,6 +127,7 @@ function Index() {
         studyName: selectedStudy?.name ?? "",
         date,
         slot: selectedSlot!,
+        phone: phone || undefined,
         preparation: selectedStudy?.preparation || undefined,
         notes: notes || undefined,
       });
