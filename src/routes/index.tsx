@@ -53,6 +53,7 @@ function Index() {
   const getSlotsFn = useServerFn(getDaySlots);
   const createReservationFn = useServerFn(createReservation);
 
+  const [profile, setProfile] = useState<"patient" | "admin" | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -65,6 +66,7 @@ function Index() {
     studyName: string;
     date: string;
     slot: string;
+    phone?: string;
     preparation?: string;
     notes?: string;
   } | null>(null);
@@ -125,6 +127,7 @@ function Index() {
         studyName: selectedStudy?.name ?? "",
         date,
         slot: selectedSlot!,
+        phone: phone || undefined,
         preparation: selectedStudy?.preparation || undefined,
         notes: notes || undefined,
       });
@@ -154,6 +157,51 @@ function Index() {
     if (days.length === 1) return days[0];
     return days.slice(0, -1).join(", ") + " y " + days[days.length - 1];
   }, [allowedWeekdays]);
+
+  if (!profile) {
+    return (
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center px-5 py-12">
+        <div className="w-full max-w-md text-center">
+          <div className="mx-auto size-12 rounded-2xl bg-primary/30 flex items-center justify-center">
+            <Stethoscope className="size-6 text-primary-foreground" strokeWidth={2.2} />
+          </div>
+          <h1 className="mt-5 text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
+            Bienvenido al sistema de turnos 👋🏻
+          </h1>
+          <p className="mt-2 text-base text-muted-foreground">¿Cómo desea continuar?</p>
+
+          <div className="mt-8 grid grid-cols-1 gap-4">
+            <button
+              type="button"
+              onClick={() => setProfile("patient")}
+              className="group rounded-2xl border border-border bg-white p-6 text-left shadow-card hover:border-primary hover:shadow-soft transition flex items-center gap-4"
+            >
+              <span className="text-3xl">👤</span>
+              <span>
+                <span className="block font-semibold text-foreground">Soy paciente</span>
+                <span className="block text-sm text-muted-foreground">
+                  Reservá tu turno de ecografía.
+                </span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setProfile("admin")}
+              className="group rounded-2xl border border-border bg-white p-6 text-left shadow-card hover:border-primary hover:shadow-soft transition flex items-center gap-4"
+            >
+              <span className="text-3xl">🏥</span>
+              <span>
+                <span className="block font-semibold text-foreground">Personal administrativo</span>
+                <span className="block text-sm text-muted-foreground">
+                  Cargá un turno y confirmá al teléfono del paciente.
+                </span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-white">
@@ -429,17 +477,28 @@ function Index() {
               Te confirmaremos el turno a tu email.
             </p>
 
-            {confirmedData && (
+            {confirmedData && (() => {
+              const targetNumber =
+                profile === "admin"
+                  ? confirmedData.phone
+                  : configQ.data?.whatsappNumber;
+              const unavailableMsg =
+                profile === "admin"
+                  ? "No hay teléfono del paciente cargado para enviar la confirmación."
+                  : "La confirmación por WhatsApp no está disponible por el momento.";
+              return (
               <div className="rounded-2xl border border-border bg-white p-5 shadow-card mt-4">
                 <p className="text-sm font-medium text-foreground mb-1">
                   ¿Querés confirmar también por WhatsApp?
                 </p>
                 <p className="text-xs text-muted-foreground mb-4">
-                  Es opcional. Tu turno ya está reservado.
+                  {profile === "admin"
+                    ? "Se enviará el mensaje al teléfono del paciente."
+                    : "Es opcional. Tu turno ya está reservado."}
                 </p>
-                {configQ.data?.whatsappNumber ? (
+                {targetNumber ? (
                   <a
-                    href={buildWhatsAppLink(configQ.data.whatsappNumber, confirmedData)}
+                    href={buildWhatsAppLink(targetNumber, confirmedData)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] text-white px-6 py-3 text-sm font-semibold shadow-soft hover:brightness-105 transition"
@@ -456,11 +515,12 @@ function Index() {
                   </a>
                 ) : (
                   <p className="text-xs text-muted-foreground italic">
-                    La confirmación por WhatsApp no está disponible por el momento.
+                    {unavailableMsg}
                   </p>
                 )}
               </div>
-            )}
+              );
+            })()}
           </div>
         </div>
       </section>
