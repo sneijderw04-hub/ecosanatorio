@@ -247,6 +247,42 @@ export const createReservation = createServerFn({ method: "POST" })
   });
 
 
+// ---------- ADMIN: quick patient lookup by phone ----------
+
+export const findPatientByPhone = createServerFn({ method: "POST" })
+  .inputValidator((input) =>
+    z.object({ phone: z.string().trim().min(3).max(40) }).parse(input),
+  )
+  .handler(async ({ data }) => {
+    const digits = data.phone.replace(/[^0-9]/g, "");
+    if (digits.length < 3) return { patient: null };
+
+    const { data: rows, error } = await supabaseAdmin
+      .from("reservations")
+      .select(
+        "patient_name, patient_email, patient_phone, date, slot_time, created_at, study:study_types(name)",
+      )
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (error) throw new Error(error.message);
+
+    const match = (rows ?? []).find(
+      (r) => (r.patient_phone ?? "").replace(/[^0-9]/g, "") === digits,
+    );
+    if (!match) return { patient: null };
+
+    return {
+      patient: {
+        name: match.patient_name,
+        email: match.patient_email,
+        phone: match.patient_phone,
+        lastStudy: (match.study as { name?: string } | null)?.name ?? "",
+        lastDate: match.date,
+        lastSlot: (match.slot_time ?? "").slice(0, 5),
+      },
+    };
+  });
+
 // ---------- ADMIN ----------
 
 export const adminWhoAmI = createServerFn({ method: "GET" })
