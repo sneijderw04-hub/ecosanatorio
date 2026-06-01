@@ -47,6 +47,124 @@ function parseLocalDate(value: string): Date | null {
   return new Date(y, m - 1, d);
 }
 
+function toDateString(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+const WEEKDAY_SHORT = ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sá"];
+const MONTH_NAMES = [
+  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+  "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+];
+
+function MonthCalendar({
+  value,
+  onSelect,
+  allowedWeekdays,
+  blockedSet,
+}: {
+  value: string;
+  onSelect: (date: string) => void;
+  allowedWeekdays: Set<number>;
+  blockedSet: Set<string>;
+}) {
+  const today = useMemo(() => {
+    const t = new Date();
+    return new Date(t.getFullYear(), t.getMonth(), t.getDate());
+  }, []);
+  const selected = parseLocalDate(value);
+  const [viewMonth, setViewMonth] = useState(() => {
+    const base = selected ?? today;
+    return new Date(base.getFullYear(), base.getMonth(), 1);
+  });
+
+  const year = viewMonth.getFullYear();
+  const month = viewMonth.getMonth();
+  const firstWeekday = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  const cells: (Date | null)[] = [];
+  for (let i = 0; i < firstWeekday; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
+
+  const prevDisabled =
+    year < today.getFullYear() ||
+    (year === today.getFullYear() && month <= today.getMonth());
+
+  return (
+    <div className="rounded-2xl bg-white border border-border p-4 shadow-sm">
+      <div className="flex items-center justify-between mb-3">
+        <button
+          type="button"
+          disabled={prevDisabled}
+          onClick={() => setViewMonth(new Date(year, month - 1, 1))}
+          className="size-9 rounded-full grid place-items-center text-sky-foreground hover:bg-sky/40 disabled:opacity-30 disabled:cursor-not-allowed transition"
+          aria-label="Mes anterior"
+        >
+          ‹
+        </button>
+        <p className="text-sm font-semibold text-foreground capitalize">
+          {MONTH_NAMES[month]} {year}
+        </p>
+        <button
+          type="button"
+          onClick={() => setViewMonth(new Date(year, month + 1, 1))}
+          className="size-9 rounded-full grid place-items-center text-sky-foreground hover:bg-sky/40 transition"
+          aria-label="Mes siguiente"
+        >
+          ›
+        </button>
+      </div>
+
+      <div className="grid grid-cols-7 gap-1 mb-1">
+        {WEEKDAY_SHORT.map((w) => (
+          <div key={w} className="text-center text-[11px] font-medium text-muted-foreground py-1">
+            {w}
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-7 gap-1">
+        {cells.map((cell, i) => {
+          if (!cell) return <div key={`e-${i}`} />;
+          const ds = toDateString(cell);
+          const isPast = cell < today;
+          const isAllowed = allowedWeekdays.has(cell.getDay());
+          const isBlocked = blockedSet.has(ds);
+          const available = !isPast && isAllowed && !isBlocked;
+          const isSelected = ds === value;
+          const isToday = ds === toDateString(today);
+
+          return (
+            <button
+              key={ds}
+              type="button"
+              disabled={!available}
+              onClick={() => onSelect(ds)}
+              className={[
+                "aspect-square rounded-xl text-sm font-medium transition relative",
+                isSelected
+                  ? "bg-primary text-primary-foreground shadow-md ring-2 ring-primary/40"
+                  : available
+                    ? "bg-sky/40 text-sky-foreground hover:bg-sky/70"
+                    : "text-muted-foreground/40 cursor-not-allowed",
+              ].join(" ")}
+            >
+              {cell.getDate()}
+              {isToday && !isSelected && (
+                <span className="absolute bottom-1 left-1/2 -translate-x-1/2 size-1 rounded-full bg-primary" />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function Index() {
   const qc = useQueryClient();
   const getConfigFn = useServerFn(getPublicConfig);
