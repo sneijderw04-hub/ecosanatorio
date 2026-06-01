@@ -188,6 +188,31 @@ function Index() {
   const [studyId, setStudyId] = useState("");
   const [date, setDate] = useState("");
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+  const [searchPhone, setSearchPhone] = useState("");
+  const [searchResult, setSearchResult] = useState<
+    | { found: true; patient: { name: string; email: string; phone: string; lastStudy: string; lastDate: string; lastSlot: string } }
+    | { found: false }
+    | null
+  >(null);
+  const [searching, setSearching] = useState(false);
+
+  const handlePatientSearch = async () => {
+    if (searchPhone.trim().length < 3) return;
+    setSearching(true);
+    setSearchResult(null);
+    try {
+      const res = await findPatientFn({ data: { phone: searchPhone.trim() } });
+      if (res.patient) {
+        setSearchResult({ found: true, patient: res.patient });
+      } else {
+        setSearchResult({ found: false });
+      }
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setSearching(false);
+    }
+  };
   const [confirmedData, setConfirmedData] = useState<{
     name: string;
     studyName: string;
