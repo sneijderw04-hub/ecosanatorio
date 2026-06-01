@@ -585,21 +585,19 @@ function Index() {
               </legend>
 
               <div className="mt-2">
-                <Field
-                  label={allowedDayLabels ? `Fecha (${allowedDayLabels})` : "Fecha"}
-                  icon={CalendarCheck}
-                >
-                  <input
-                    type="date"
-                    value={date}
-                    min={new Date().toISOString().slice(0, 10)}
-                    onChange={(e) => {
-                      setDate(e.target.value);
-                      setSelectedSlot(null);
-                    }}
-                    className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
-                  />
-                </Field>
+                <p className="text-sm font-medium text-foreground mb-2 flex items-center gap-1.5">
+                  <CalendarCheck className="size-4 text-mint-foreground" />
+                  {allowedDayLabels ? `Fecha (${allowedDayLabels})` : "Fecha"}
+                </p>
+                <MonthCalendar
+                  value={date}
+                  onSelect={(d) => {
+                    setDate(d);
+                    setSelectedSlot(null);
+                  }}
+                  allowedWeekdays={allowedWeekdays}
+                  blockedSet={blockedSet}
+                />
                 {date && !dateIsAllowedWeekday && (
                   <p className="mt-2 text-xs text-busy-foreground">
                     Solo atendemos {allowedDayLabels}. Elegí otra fecha.
