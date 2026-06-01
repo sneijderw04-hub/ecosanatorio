@@ -555,6 +555,68 @@ function Index() {
                     className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
                   />
                 </Field>
+                {profile === "admin" && (
+                  <div className="sm:col-span-2">
+                    <Field label="🔎 Buscar paciente existente" icon={Search}>
+                      <div className="flex gap-2">
+                        <input
+                          type="tel"
+                          value={searchPhone}
+                          onChange={(e) => {
+                            setSearchPhone(e.target.value);
+                            setSearchResult(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handlePatientSearch();
+                            }
+                          }}
+                          maxLength={40}
+                          placeholder="Teléfono del paciente"
+                          className="flex-1 bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
+                        />
+                        <button
+                          type="button"
+                          onClick={handlePatientSearch}
+                          disabled={searching || searchPhone.trim().length < 3}
+                          className="shrink-0 rounded-xl bg-primary text-primary-foreground px-4 py-2.5 text-sm font-medium shadow-soft hover:brightness-105 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {searching ? "Buscando…" : "Buscar"}
+                        </button>
+                      </div>
+                    </Field>
+
+                    {searchResult?.found === true && (
+                      <div className="mt-3 rounded-xl border border-mint bg-mint/20 p-4">
+                        <ul className="space-y-1 text-sm text-foreground">
+                          <li className="flex items-center gap-1.5"><Check className="size-3.5 text-mint-foreground" /> Nombre: <span className="font-medium">{searchResult.patient.name}</span></li>
+                          <li className="flex items-center gap-1.5"><Check className="size-3.5 text-mint-foreground" /> Email: <span className="font-medium">{searchResult.patient.email}</span></li>
+                          <li className="flex items-center gap-1.5"><Check className="size-3.5 text-mint-foreground" /> Último estudio: <span className="font-medium">{searchResult.patient.lastStudy || "—"}</span></li>
+                          <li className="flex items-center gap-1.5"><Check className="size-3.5 text-mint-foreground" /> Última atención: <span className="font-medium">{searchResult.patient.lastDate} {searchResult.patient.lastSlot}</span></li>
+                        </ul>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setName(searchResult.patient.name);
+                            setEmail(searchResult.patient.email);
+                            setPhone(searchResult.patient.phone);
+                            toast.success("Datos del paciente cargados.");
+                          }}
+                          className="mt-3 w-full rounded-full bg-primary text-primary-foreground px-4 py-2.5 text-sm font-semibold shadow-soft hover:brightness-105 transition"
+                        >
+                          Usar datos existentes
+                        </button>
+                      </div>
+                    )}
+
+                    {searchResult?.found === false && (
+                      <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
+                        <UserPlus className="size-4" /> Paciente nuevo — completá los datos para continuar.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </fieldset>
 
