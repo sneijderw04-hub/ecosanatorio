@@ -14,6 +14,9 @@ import {
   MessageSquare,
   FileText,
   Info,
+  Search,
+  Check,
+  UserPlus,
 } from "lucide-react";
 
 import { toast } from "sonner";
@@ -21,6 +24,7 @@ import {
   createReservation,
   getDaySlots,
   getPublicConfig,
+  findPatientByPhone,
 } from "@/lib/booking.functions";
 import { BodySelector } from "@/components/BodySelector";
 
