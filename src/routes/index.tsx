@@ -570,7 +570,7 @@ function Index() {
                 </p>
                 {targetNumber ? (
                   <a
-                    href={buildWhatsAppLink(targetNumber, confirmedData)}
+                    href={buildWhatsAppLink(targetNumber, confirmedData, profile === "admin")}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] text-white px-6 py-3 text-sm font-semibold shadow-soft hover:brightness-105 transition"
