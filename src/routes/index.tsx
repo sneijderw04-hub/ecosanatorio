@@ -617,6 +617,7 @@ function buildWhatsAppLink(
     preparation?: string;
     notes?: string;
   },
+  useWebClient = false,
 ): string {
   const parts: string[] = [
     "Hola, confirmo mi turno de ecografía.",
