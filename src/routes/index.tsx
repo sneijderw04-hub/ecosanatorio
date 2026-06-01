@@ -640,6 +640,9 @@ function buildWhatsAppLink(
 
   const text = parts.join("\n");
   const clean = number.replace(/[^0-9]/g, "");
+  if (useWebClient) {
+    return `https://web.whatsapp.com/send?phone=${clean}&text=${encodeURIComponent(text)}`;
+  }
   return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
 }
 
