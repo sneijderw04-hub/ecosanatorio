@@ -570,7 +570,7 @@ function Index() {
                 </p>
                 {targetNumber ? (
                   <a
-                    href={buildWhatsAppLink(targetNumber, confirmedData)}
+                    href={buildWhatsAppLink(targetNumber, confirmedData, profile === "admin")}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] text-white px-6 py-3 text-sm font-semibold shadow-soft hover:brightness-105 transition"
@@ -617,6 +617,7 @@ function buildWhatsAppLink(
     preparation?: string;
     notes?: string;
   },
+  useWebClient = false,
 ): string {
   const parts: string[] = [
     "Hola, confirmo mi turno de ecografía.",
@@ -639,6 +640,9 @@ function buildWhatsAppLink(
 
   const text = parts.join("\n");
   const clean = number.replace(/[^0-9]/g, "");
+  if (useWebClient) {
+    return `https://web.whatsapp.com/send?phone=${clean}&text=${encodeURIComponent(text)}`;
+  }
   return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
 }
 
