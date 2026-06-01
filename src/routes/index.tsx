@@ -174,6 +174,7 @@ function Index() {
   const getConfigFn = useServerFn(getPublicConfig);
   const getSlotsFn = useServerFn(getDaySlots);
   const createReservationFn = useServerFn(createReservation);
+  const findPatientFn = useServerFn(findPatientByPhone);
 
   const [profile, setProfile] = useState<"patient" | "admin" | null>(null);
   const [askingPin, setAskingPin] = useState(false);
