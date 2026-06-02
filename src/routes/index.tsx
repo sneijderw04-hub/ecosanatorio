@@ -25,6 +25,7 @@ import {
   getDaySlots,
   getPublicConfig,
   findPatientByPhone,
+  listReceptionReservations,
 } from "@/lib/booking.functions";
 import { BodySelector } from "@/components/BodySelector";
 
