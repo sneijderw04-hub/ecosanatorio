@@ -283,6 +283,36 @@ export const findPatientByPhone = createServerFn({ method: "POST" })
     };
   });
 
+// ---------- ADMIN/RECEPTION: simple list for front-desk view ----------
+
+export const listReceptionReservations = createServerFn({ method: "GET" }).handler(
+  async () => {
+    const today = new Date();
+    const from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    const fromStr = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, "0")}-${String(from.getDate()).padStart(2, "0")}`;
+
+    const { data, error } = await supabaseAdmin
+      .from("reservations")
+      .select("id, patient_name, date, slot_time, status, study:study_types(name)")
+      .gte("date", fromStr)
+      .order("date", { ascending: true })
+      .order("slot_time", { ascending: true })
+      .limit(500);
+    if (error) throw new Error(error.message);
+
+    return {
+      reservations: (data ?? []).map((r) => ({
+        id: r.id,
+        name: r.patient_name,
+        study: (r.study as { name?: string } | null)?.name ?? "",
+        date: r.date,
+        slot: (r.slot_time ?? "").slice(0, 5),
+        status: r.status,
+      })),
+    };
+  },
+);
+
 // ---------- ADMIN ----------
 
 export const adminWhoAmI = createServerFn({ method: "GET" })
