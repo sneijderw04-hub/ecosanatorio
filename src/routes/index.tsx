@@ -25,6 +25,7 @@ import {
   getDaySlots,
   getPublicConfig,
   findPatientByPhone,
+  listReceptionReservations,
 } from "@/lib/booking.functions";
 import { BodySelector } from "@/components/BodySelector";
 
@@ -207,6 +208,14 @@ function Index() {
   const findPatientFn = useServerFn(findPatientByPhone);
 
   const [profile, setProfile] = useState<"patient" | "admin" | null>(null);
+  const [adminTab, setAdminTab] = useState<"form" | "reception">("form");
+  const getReceptionFn = useServerFn(listReceptionReservations);
+  const receptionQ = useQuery({
+    queryKey: ["reception-reservations"],
+    queryFn: () => getReceptionFn(),
+    enabled: profile === "admin" && adminTab === "reception",
+    refetchInterval: profile === "admin" && adminTab === "reception" ? 15000 : false,
+  });
   const [askingPin, setAskingPin] = useState(false);
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState(false);
@@ -488,7 +497,49 @@ function Index() {
         </div>
       </header>
 
+      {profile === "admin" && (
+        <div className="mx-auto max-w-5xl px-5 pt-6">
+          <div className="inline-flex rounded-full bg-muted p-1 gap-1">
+            <button
+              type="button"
+              onClick={() => setAdminTab("form")}
+              className={[
+                "rounded-full px-4 py-2 text-sm font-medium transition",
+                adminTab === "form"
+                  ? "bg-white text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              ].join(" ")}
+            >
+              Cargar turno
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdminTab("reception")}
+              className={[
+                "rounded-full px-4 py-2 text-sm font-medium transition",
+                adminTab === "reception"
+                  ? "bg-white text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              ].join(" ")}
+            >
+              Pacientes
+            </button>
+          </div>
+        </div>
+      )}
+
+      {profile === "admin" && adminTab === "reception" && (
+        <ReceptionList
+          reservations={receptionQ.data?.reservations ?? []}
+          loading={receptionQ.isLoading}
+          onRefresh={() => receptionQ.refetch()}
+        />
+      )}
+
+      {(profile !== "admin" || adminTab === "form") && (
+        <>
       <section className="mx-auto max-w-5xl px-5 pt-10 pb-8 sm:pt-16 sm:pb-12">
+
         <div className="text-center max-w-2xl mx-auto">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1 text-xs font-medium text-accent-foreground">
             <Sparkles className="size-3.5" />
@@ -835,8 +886,11 @@ function Index() {
           </div>
         </div>
       </section>
+        </>
+      )}
 
       <footer className="border-t border-border">
+
         <div className="mx-auto max-w-5xl px-5 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground">
           <p>© {new Date().getFullYear()} Sanatorio Del Rosario · Centro de Ecografía - Alderete Agustin</p>
           <p>Atención los días {allowedDayLabels || "habilitados"}</p>
@@ -845,6 +899,124 @@ function Index() {
     </div>
   );
 }
+
+type ReceptionItem = {
+  id: string;
+  name: string;
+  study: string;
+  date: string;
+  slot: string;
+  status: string;
+};
+
+function statusMeta(status: string): { label: string; dot: string; rowClass: string } {
+  switch (status) {
+    case "attended":
+      return {
+        label: "🟢 Presente",
+        dot: "bg-emerald-500",
+        rowClass: "bg-teal-100/70",
+      };
+    case "cancelled":
+      return { label: "🔴 Cancelado", dot: "bg-red-500", rowClass: "" };
+    default:
+      return { label: "🟡 Ausente", dot: "bg-amber-400", rowClass: "" };
+  }
+}
+
+function ReceptionList({
+  reservations,
+  loading,
+  onRefresh,
+}: {
+  reservations: ReceptionItem[];
+  loading: boolean;
+  onRefresh: () => void;
+}) {
+  return (
+    <section className="mx-auto max-w-5xl px-5 pt-6 pb-20">
+      <div className="rounded-3xl bg-white border border-border shadow-soft p-5 sm:p-7">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-xl sm:text-2xl font-semibold text-foreground">
+              Pacientes
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Quién está presente, quién no llegó y quién canceló.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="rounded-full bg-muted px-4 py-2 text-sm font-medium text-foreground hover:brightness-95 transition"
+          >
+            Actualizar
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-4 mb-4 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full bg-emerald-500" /> Presente
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full bg-amber-400" /> Ausente
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full bg-red-500" /> Cancelado
+          </span>
+        </div>
+
+        {loading ? (
+          <p className="text-sm text-muted-foreground py-8 text-center">Cargando…</p>
+        ) : reservations.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-8 text-center">
+            No hay turnos para mostrar.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground border-b border-border">
+                  <th className="py-2 pr-3 font-medium">Nombre</th>
+                  <th className="py-2 pr-3 font-medium">Estudio</th>
+                  <th className="py-2 pr-3 font-medium">Fecha y hora</th>
+                  <th className="py-2 font-medium">Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reservations.map((r) => {
+                  const meta = statusMeta(r.status);
+                  return (
+                    <tr
+                      key={r.id}
+                      className={`border-b border-border/60 ${meta.rowClass}`}
+                    >
+                      <td className="py-3 pr-3 font-medium text-foreground">
+                        {r.name}
+                      </td>
+                      <td className="py-3 pr-3 text-muted-foreground">{r.study}</td>
+                      <td className="py-3 pr-3 text-muted-foreground whitespace-nowrap">
+                        {r.date} · {r.slot}
+                      </td>
+                      <td className="py-3 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className={`size-2.5 rounded-full ${meta.dot}`} />
+                          {meta.label}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+
 
 function buildWhatsAppLink(
   number: string,
