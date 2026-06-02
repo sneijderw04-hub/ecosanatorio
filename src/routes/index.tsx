@@ -369,6 +369,7 @@ function Index() {
             <input
               type="password"
               inputMode="numeric"
+              aria-label="PIN de acceso administrativo"
               autoFocus
               value={pin}
               onChange={(e) => {
