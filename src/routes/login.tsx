@@ -12,8 +12,21 @@ export const Route = createFileRoute("/login")({
   head: () => ({
     meta: [
       { title: "Acceso administrativo — Sanatorio Del Rosario" },
+      {
+        name: "description",
+        content:
+          "Panel de acceso restringido para el personal administrativo de Sanatorio Del Rosario.",
+      },
+      { property: "og:title", content: "Acceso administrativo — Sanatorio Del Rosario" },
+      {
+        property: "og:description",
+        content:
+          "Panel de acceso restringido para el personal administrativo de Sanatorio Del Rosario.",
+      },
+      { property: "og:url", content: "https://ecosanatorio.lovable.app/login" },
       { name: "robots", content: "noindex,nofollow" },
     ],
+    links: [{ rel: "canonical", href: "https://ecosanatorio.lovable.app/login" }],
   }),
   beforeLoad: async () => {
     const { data } = await supabase.auth.getSession();
