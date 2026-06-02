@@ -36,7 +36,37 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Reservá tu turno de ecografía online de forma rápida, simple y segura en Sanatorio Del Rosario.",
+          "Reservá tu turno de ecografía online de forma rápida, simple y segura en Sanatorio Del Rosario, Belgrano 139.",
+      },
+      { property: "og:title", content: "Sanatorio Del Rosario — Reserva tu turno de ecografía" },
+      {
+        property: "og:description",
+        content:
+          "Reservá tu turno de ecografía online de forma rápida, simple y segura en Sanatorio Del Rosario, Belgrano 139.",
+      },
+      { property: "og:url", content: "https://ecosanatorio.lovable.app/" },
+    ],
+    links: [{ rel: "canonical", href: "https://ecosanatorio.lovable.app/" }],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "MedicalBusiness",
+          name: "Sanatorio Del Rosario",
+          description:
+            "Ecografías y reserva de turnos online en Sanatorio Del Rosario.",
+          url: "https://ecosanatorio.lovable.app/",
+          address: {
+            "@type": "PostalAddress",
+            streetAddress: "Belgrano 139",
+          },
+          potentialAction: {
+            "@type": "ScheduleAction",
+            target: "https://ecosanatorio.lovable.app/",
+            name: "Reservar turno de ecografía",
+          },
+        }),
       },
     ],
   }),
