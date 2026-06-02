@@ -497,7 +497,49 @@ function Index() {
         </div>
       </header>
 
+      {profile === "admin" && (
+        <div className="mx-auto max-w-5xl px-5 pt-6">
+          <div className="inline-flex rounded-full bg-muted p-1 gap-1">
+            <button
+              type="button"
+              onClick={() => setAdminTab("form")}
+              className={[
+                "rounded-full px-4 py-2 text-sm font-medium transition",
+                adminTab === "form"
+                  ? "bg-white text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              ].join(" ")}
+            >
+              Cargar turno
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdminTab("reception")}
+              className={[
+                "rounded-full px-4 py-2 text-sm font-medium transition",
+                adminTab === "reception"
+                  ? "bg-white text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              ].join(" ")}
+            >
+              Pacientes
+            </button>
+          </div>
+        </div>
+      )}
+
+      {profile === "admin" && adminTab === "reception" && (
+        <ReceptionList
+          reservations={receptionQ.data?.reservations ?? []}
+          loading={receptionQ.isLoading}
+          onRefresh={() => receptionQ.refetch()}
+        />
+      )}
+
+      {(profile !== "admin" || adminTab === "form") && (
+        <>
       <section className="mx-auto max-w-5xl px-5 pt-10 pb-8 sm:pt-16 sm:pb-12">
+
         <div className="text-center max-w-2xl mx-auto">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1 text-xs font-medium text-accent-foreground">
             <Sparkles className="size-3.5" />
