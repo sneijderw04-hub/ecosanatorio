@@ -886,8 +886,11 @@ function Index() {
           </div>
         </div>
       </section>
+        </>
+      )}
 
       <footer className="border-t border-border">
+
         <div className="mx-auto max-w-5xl px-5 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground">
           <p>© {new Date().getFullYear()} Sanatorio Del Rosario · Centro de Ecografía - Alderete Agustin</p>
           <p>Atención los días {allowedDayLabels || "habilitados"}</p>
