@@ -208,6 +208,14 @@ function Index() {
   const findPatientFn = useServerFn(findPatientByPhone);
 
   const [profile, setProfile] = useState<"patient" | "admin" | null>(null);
+  const [adminTab, setAdminTab] = useState<"form" | "reception">("form");
+  const getReceptionFn = useServerFn(listReceptionReservations);
+  const receptionQ = useQuery({
+    queryKey: ["reception-reservations"],
+    queryFn: () => getReceptionFn(),
+    enabled: profile === "admin" && adminTab === "reception",
+    refetchInterval: profile === "admin" && adminTab === "reception" ? 15000 : false,
+  });
   const [askingPin, setAskingPin] = useState(false);
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState(false);
