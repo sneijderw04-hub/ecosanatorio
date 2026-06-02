@@ -99,6 +99,8 @@ export function BodySelector({ studies, selectedStudyId, onSelectStudy }: Props)
             x="34" y="22" width="12" height="8" rx="2"
             fill={zoneFill("neck")} stroke={zoneStroke("neck")} strokeWidth="1.2"
             opacity="0.75"
+            role="button"
+            aria-label="Seleccionar estudio de tiroides"
             className="cursor-pointer transition-all"
             onMouseEnter={() => setHover("neck")}
             onMouseLeave={() => setHover(null)}
@@ -109,6 +111,8 @@ export function BodySelector({ studies, selectedStudyId, onSelectStudy }: Props)
             cx="40" cy="60" rx="14" ry="10"
             fill={zoneFill("abdomen")} stroke={zoneStroke("abdomen")} strokeWidth="1.2"
             opacity="0.75"
+            role="button"
+            aria-label="Seleccionar estudio de abdomen"
             className="cursor-pointer transition-all"
             onMouseEnter={() => setHover("abdomen")}
             onMouseLeave={() => setHover(null)}
@@ -116,6 +120,8 @@ export function BodySelector({ studies, selectedStudyId, onSelectStudy }: Props)
           />
           {/* Flanks (kidneys) - two small ovals on the sides */}
           <g
+            role="button"
+            aria-label="Seleccionar estudio renal"
             className="cursor-pointer transition-all"
             onMouseEnter={() => setHover("flanks")}
             onMouseLeave={() => setHover(null)}
@@ -132,6 +138,8 @@ export function BodySelector({ studies, selectedStudyId, onSelectStudy }: Props)
             cx="40" cy="92" rx="13" ry="8"
             fill={zoneFill("pelvic")} stroke={zoneStroke("pelvic")} strokeWidth="1.2"
             opacity="0.75"
+            role="button"
+            aria-label="Seleccionar estudio pélvico"
             className="cursor-pointer transition-all"
             onMouseEnter={() => setHover("pelvic")}
             onMouseLeave={() => setHover(null)}
