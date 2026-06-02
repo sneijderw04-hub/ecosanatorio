@@ -23,10 +23,25 @@ import {
 
 export const Route = createFileRoute("/turno/$token")({
   component: ManageReservation,
-  head: () => ({
+  head: ({ params }) => ({
     meta: [
       { title: "Gestionar mi turno — Ecografía" },
+      {
+        name: "description",
+        content:
+          "Consultá, reprogramá o cancelá tu turno de ecografía en Sanatorio Del Rosario.",
+      },
+      { property: "og:title", content: "Gestionar mi turno — Ecografía" },
+      {
+        property: "og:description",
+        content:
+          "Consultá, reprogramá o cancelá tu turno de ecografía en Sanatorio Del Rosario.",
+      },
+      { property: "og:url", content: `https://ecosanatorio.lovable.app/turno/${params.token}` },
       { name: "robots", content: "noindex, nofollow" },
+    ],
+    links: [
+      { rel: "canonical", href: `https://ecosanatorio.lovable.app/turno/${params.token}` },
     ],
   }),
 });
