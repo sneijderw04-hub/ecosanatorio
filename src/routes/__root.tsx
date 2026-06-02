@@ -121,7 +121,9 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthSync />
-      <Outlet />
+      <main>
+        <Outlet />
+      </main>
       <Toaster position="top-center" richColors />
     </QueryClientProvider>
   );
