@@ -125,7 +125,7 @@ const reservationSchema = z.object({
   slot_time: z.string().regex(/^\d{2}:\d{2}$/),
   study_id: z.string().uuid(),
   patient_name: z.string().trim().min(2).max(120),
-  patient_email: z.string().trim().email().max(200),
+  patient_email: z.string().trim().max(200).default(""),
   patient_phone: z.string().trim().max(40).default(""),
   notes: z.string().trim().max(500).default(""),
 });

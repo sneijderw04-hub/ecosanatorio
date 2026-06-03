@@ -311,7 +311,7 @@ function Index() {
       }),
     onSuccess: () => {
       toast.success("¡Turno reservado!", {
-        description: `${date} a las ${selectedSlot} — te enviamos la confirmación por email.`,
+        description: `${date} a las ${selectedSlot}${email.trim() ? " — te enviamos la confirmación por email." : ""}.`,
       });
       setConfirmedData({
         name,
@@ -332,7 +332,6 @@ function Index() {
 
   const canSubmit =
     !!name.trim() &&
-    !!email.trim() &&
     !!studyId &&
     dateValid &&
     !!selectedSlot &&
@@ -617,7 +616,7 @@ function Index() {
                     className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
                   />
                 </Field>
-                <Field label="Email" icon={Mail}>
+                <Field label="Email (opcional)" icon={Mail}>
                   <input
                     type="email"
                     value={email}
@@ -836,7 +835,7 @@ function Index() {
               {reserveMut.isPending ? "Reservando…" : "Confirmar turno"}
             </button>
             <p className="text-center text-xs text-muted-foreground">
-              Te confirmaremos el turno a tu email.
+              {email.trim() ? "Te confirmaremos el turno a tu email." : "Confirmaremos tu turno por WhatsApp."}
             </p>
 
             {confirmedData && (() => {
