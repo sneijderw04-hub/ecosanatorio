@@ -22,6 +22,7 @@ import {
 import {
   adminAddBlockedDate,
   adminCancelReservation,
+  adminDeleteCancelledReservations,
   adminDeleteStudy,
   adminGetWhatsappNumber,
   adminListBlockedDates,
