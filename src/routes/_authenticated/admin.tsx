@@ -187,8 +187,10 @@ function ReservationsPanel() {
   const listFn = useServerFn(adminListReservations);
   const cancelFn = useServerFn(adminCancelReservation);
   const attendFn = useServerFn(adminMarkAttended);
+  const deleteFn = useServerFn(adminDeleteCancelledReservations);
   const q = useQuery({ queryKey: ["admin-reservations"], queryFn: () => listFn() });
   const [tab, setTab] = useState<ResTab>("activos");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const cancelMut = useMutation({
     mutationFn: (id: string) => cancelFn({ data: { id } }),
@@ -207,6 +209,35 @@ function ReservationsPanel() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  const deleteMut = useMutation({
+    mutationFn: (ids: string[]) => deleteFn({ data: { ids } }),
+    onSuccess: (res: { deleted: number }) => {
+      toast.success(`${res.deleted} turno(s) eliminado(s)`);
+      setSelected(new Set());
+      qc.invalidateQueries({ queryKey: ["admin-reservations"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const toggleSelect = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+
+  const handleDeleteSelected = () => {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    if (
+      !window.confirm(
+        `¿Desea eliminar los ${ids.length} turno(s) seleccionado(s)? Esta acción no se puede deshacer.`,
+      )
+    )
+      return;
+    deleteMut.mutate(ids);
+  };
 
   const all = (q.data?.reservations ?? []) as ResRow[];
   const active = all.filter((r) => r.status === "active");
