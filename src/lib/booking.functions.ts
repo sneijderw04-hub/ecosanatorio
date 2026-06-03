@@ -367,6 +367,25 @@ export const adminMarkAttended = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const adminDeleteCancelledReservations = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    // Only delete reservations that are currently cancelled. This guards against
+    // deleting active, attended, or future confirmed appointments.
+    const { data: deleted, error } = await supabaseAdmin
+      .from("reservations")
+      .delete()
+      .in("id", data.ids)
+      .eq("status", "cancelled")
+      .select("id");
+    if (error) throw new Error(error.message);
+    return { ok: true, deleted: deleted?.length ?? 0 };
+  });
+
 export const adminListStudies = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
