@@ -22,6 +22,7 @@ import {
 import {
   adminAddBlockedDate,
   adminCancelReservation,
+  adminDeleteCancelledReservations,
   adminDeleteStudy,
   adminGetWhatsappNumber,
   adminListBlockedDates,
@@ -186,8 +187,10 @@ function ReservationsPanel() {
   const listFn = useServerFn(adminListReservations);
   const cancelFn = useServerFn(adminCancelReservation);
   const attendFn = useServerFn(adminMarkAttended);
+  const deleteFn = useServerFn(adminDeleteCancelledReservations);
   const q = useQuery({ queryKey: ["admin-reservations"], queryFn: () => listFn() });
   const [tab, setTab] = useState<ResTab>("activos");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const cancelMut = useMutation({
     mutationFn: (id: string) => cancelFn({ data: { id } }),
@@ -206,6 +209,35 @@ function ReservationsPanel() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  const deleteMut = useMutation({
+    mutationFn: (ids: string[]) => deleteFn({ data: { ids } }),
+    onSuccess: (res: { deleted: number }) => {
+      toast.success(`${res.deleted} turno(s) eliminado(s)`);
+      setSelected(new Set());
+      qc.invalidateQueries({ queryKey: ["admin-reservations"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const toggleSelect = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+
+  const handleDeleteSelected = () => {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    if (
+      !window.confirm(
+        `¿Desea eliminar los ${ids.length} turno(s) seleccionado(s)? Esta acción no se puede deshacer.`,
+      )
+    )
+      return;
+    deleteMut.mutate(ids);
+  };
 
   const all = (q.data?.reservations ?? []) as ResRow[];
   const active = all.filter((r) => r.status === "active");
@@ -382,31 +414,63 @@ function ReservationsPanel() {
         ) : cancelled.length === 0 ? (
           <p className="text-sm text-muted-foreground">No hay turnos cancelados.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-xs uppercase text-muted-foreground">
-                <tr>
-                  <th className="text-left py-2 pr-3">Fecha</th>
-                  <th className="text-left py-2 pr-3">Hora</th>
-                  <th className="text-left py-2 pr-3">Paciente</th>
-                  <th className="text-left py-2 pr-3">Email</th>
-                  <th className="text-left py-2 pr-3">Estudio</th>
-                  <th className="text-left py-2 pr-3">Estado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {cancelled.map((r) => (
-                  <tr key={r.id} className="border-t border-border">
-                    <td className="py-2 pr-3">{formatDateLabel(r.date)}</td>
-                    <td className="py-2 pr-3">{r.slot_time.slice(0, 5)}</td>
-                    <td className="py-2 pr-3">{r.patient_name}</td>
-                    <td className="py-2 pr-3">{r.patient_email}</td>
-                    <td className="py-2 pr-3">{r.study?.name ?? "—"}</td>
-                    <td className="py-2 pr-3"><StatusBadge status={r.status} /></td>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-muted-foreground">
+                {selected.size > 0
+                  ? `${selected.size} seleccionado(s)`
+                  : "Seleccioná turnos cancelados de prueba para eliminarlos."}
+              </p>
+              <button
+                onClick={handleDeleteSelected}
+                disabled={selected.size === 0 || deleteMut.isPending}
+                className="inline-flex items-center gap-1.5 text-xs rounded-full bg-busy/30 text-busy-foreground px-3.5 py-1.5 hover:brightness-95 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Trash2 className="size-3.5" /> Eliminar seleccionados
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="w-8 py-2 pr-3"></th>
+                    <th className="text-left py-2 pr-3">Fecha</th>
+                    <th className="text-left py-2 pr-3">Hora</th>
+                    <th className="text-left py-2 pr-3">Paciente</th>
+                    <th className="text-left py-2 pr-3">Email</th>
+                    <th className="text-left py-2 pr-3">Estudio</th>
+                    <th className="text-left py-2 pr-3">Estado</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {cancelled.map((r) => (
+                    <tr
+                      key={r.id}
+                      className={[
+                        "border-t border-border",
+                        selected.has(r.id) ? "bg-busy/10" : "",
+                      ].join(" ")}
+                    >
+                      <td className="py-2 pr-3">
+                        <input
+                          type="checkbox"
+                          checked={selected.has(r.id)}
+                          onChange={() => toggleSelect(r.id)}
+                          aria-label={`Seleccionar turno cancelado de ${r.patient_name}`}
+                          className="size-4 cursor-pointer accent-busy-foreground"
+                        />
+                      </td>
+                      <td className="py-2 pr-3">{formatDateLabel(r.date)}</td>
+                      <td className="py-2 pr-3">{r.slot_time.slice(0, 5)}</td>
+                      <td className="py-2 pr-3">{r.patient_name}</td>
+                      <td className="py-2 pr-3">{r.patient_email}</td>
+                      <td className="py-2 pr-3">{r.study?.name ?? "—"}</td>
+                      <td className="py-2 pr-3"><StatusBadge status={r.status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </Card>
