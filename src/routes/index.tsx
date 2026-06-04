@@ -541,6 +541,8 @@ function Index() {
           reservations={receptionQ.data?.reservations ?? []}
           loading={receptionQ.isLoading}
           onRefresh={() => receptionQ.refetch()}
+          onSetStatus={(id, status) => setStatusMut.mutate({ id, status })}
+          pendingId={setStatusMut.isPending ? setStatusMut.variables?.id : undefined}
         />
       )}
 
