@@ -1019,6 +1019,26 @@ function ReceptionList({
                           {meta.label}
                         </span>
                       </td>
+                      <td className="py-3 whitespace-nowrap text-right">
+                        <div className="inline-flex gap-2">
+                          <button
+                            type="button"
+                            disabled={pendingId === r.id || r.status === "attended"}
+                            onClick={() => onSetStatus(r.id, "attended")}
+                            className="rounded-full bg-emerald-100 text-emerald-700 px-3 py-1.5 text-xs font-medium hover:brightness-95 transition disabled:opacity-40"
+                          >
+                            Presente
+                          </button>
+                          <button
+                            type="button"
+                            disabled={pendingId === r.id || r.status === "cancelled"}
+                            onClick={() => onSetStatus(r.id, "cancelled")}
+                            className="rounded-full bg-red-100 text-red-700 px-3 py-1.5 text-xs font-medium hover:brightness-95 transition disabled:opacity-40"
+                          >
+                            Cancelado
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   );
                 })}
