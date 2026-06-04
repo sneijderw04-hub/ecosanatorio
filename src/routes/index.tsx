@@ -995,6 +995,7 @@ function ReceptionList({
                   <th className="py-2 pr-3 font-medium">Estudio</th>
                   <th className="py-2 pr-3 font-medium">Fecha y hora</th>
                   <th className="py-2 font-medium">Estado</th>
+                  <th className="py-2 font-medium text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody>
