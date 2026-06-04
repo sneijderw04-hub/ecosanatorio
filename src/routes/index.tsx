@@ -1029,24 +1029,30 @@ function buildWhatsAppLink(
   },
   useWebClient = false,
 ): string {
-  const parts: string[] = [
-    "Hola, confirmo mi turno de ecografía.",
+  const parts: string[] = useWebClient
+    ? ["Hola, confirmamos su turno de ecografía."]
+    : ["Hola, confirmo mi turno de ecografía."];
+
+  parts.push(
     "",
     `Paciente: ${data.name}`,
     `Estudio: ${data.studyName}`,
     `Fecha: ${data.date}`,
     `Hora: ${data.slot}`,
-  ];
+  );
 
-  if (data.preparation) {
-    parts.push("", "Preparación:", data.preparation);
+  if (useWebClient) {
+    parts.push("", "Preparación:", data.preparation || "-");
+    parts.push("", "Observaciones:", data.notes || "-");
+  } else {
+    if (data.preparation) {
+      parts.push("", "Preparación:", data.preparation);
+    }
+    if (data.notes) {
+      parts.push("", "Observaciones:", data.notes);
+    }
+    parts.push("", "Confirmo asistencia.");
   }
-
-  if (data.notes) {
-    parts.push("", "Observaciones:", data.notes);
-  }
-
-  parts.push("", "Confirmo asistencia.");
 
   const text = parts.join("\n");
   const clean = number.replace(/[^0-9]/g, "");
