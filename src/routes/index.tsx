@@ -217,6 +217,14 @@ function Index() {
     enabled: profile === "admin" && adminTab === "reception",
     refetchInterval: profile === "admin" && adminTab === "reception" ? 15000 : false,
   });
+  const setStatusFn = useServerFn(receptionSetStatus);
+  const setStatusMut = useMutation({
+    mutationFn: (vars: { id: string; status: "attended" | "cancelled" }) =>
+      setStatusFn({ data: vars }),
+    onSuccess: () => receptionQ.refetch(),
+    onError: (e: unknown) =>
+      toast.error(e instanceof Error ? e.message : "No se pudo actualizar el estado."),
+  });
   const [askingPin, setAskingPin] = useState(false);
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState(false);
