@@ -313,6 +313,26 @@ export const listReceptionReservations = createServerFn({ method: "GET" }).handl
   },
 );
 
+// Reception (PIN-based admin) quick status update. Uses supabaseAdmin so it
+// stays in sync with the main admin panel (same reservations table).
+export const receptionSetStatus = createServerFn({ method: "POST" })
+  .inputValidator((input) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        status: z.enum(["attended", "cancelled", "active"]),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    const { error } = await supabaseAdmin
+      .from("reservations")
+      .update({ status: data.status })
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
 // ---------- ADMIN ----------
 
 export const adminWhoAmI = createServerFn({ method: "GET" })

@@ -26,6 +26,7 @@ import {
   getPublicConfig,
   findPatientByPhone,
   listReceptionReservations,
+  receptionSetStatus,
 } from "@/lib/booking.functions";
 import { BodySelector } from "@/components/BodySelector";
 
@@ -215,6 +216,14 @@ function Index() {
     queryFn: () => getReceptionFn(),
     enabled: profile === "admin" && adminTab === "reception",
     refetchInterval: profile === "admin" && adminTab === "reception" ? 15000 : false,
+  });
+  const setStatusFn = useServerFn(receptionSetStatus);
+  const setStatusMut = useMutation({
+    mutationFn: (vars: { id: string; status: "attended" | "cancelled" }) =>
+      setStatusFn({ data: vars }),
+    onSuccess: () => receptionQ.refetch(),
+    onError: (e: unknown) =>
+      toast.error(e instanceof Error ? e.message : "No se pudo actualizar el estado."),
   });
   const [askingPin, setAskingPin] = useState(false);
   const [pin, setPin] = useState("");
@@ -532,6 +541,8 @@ function Index() {
           reservations={receptionQ.data?.reservations ?? []}
           loading={receptionQ.isLoading}
           onRefresh={() => receptionQ.refetch()}
+          onSetStatus={(id, status) => setStatusMut.mutate({ id, status })}
+          pendingId={setStatusMut.isPending ? setStatusMut.variables?.id : undefined}
         />
       )}
 
@@ -927,10 +938,14 @@ function ReceptionList({
   reservations,
   loading,
   onRefresh,
+  onSetStatus,
+  pendingId,
 }: {
   reservations: ReceptionItem[];
   loading: boolean;
   onRefresh: () => void;
+  onSetStatus: (id: string, status: "attended" | "cancelled") => void;
+  pendingId?: string;
 }) {
   return (
     <section className="mx-auto max-w-5xl px-5 pt-6 pb-20">
@@ -980,6 +995,7 @@ function ReceptionList({
                   <th className="py-2 pr-3 font-medium">Estudio</th>
                   <th className="py-2 pr-3 font-medium">Fecha y hora</th>
                   <th className="py-2 font-medium">Estado</th>
+                  <th className="py-2 font-medium text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody>
@@ -1002,6 +1018,26 @@ function ReceptionList({
                           <span className={`size-2.5 rounded-full ${meta.dot}`} />
                           {meta.label}
                         </span>
+                      </td>
+                      <td className="py-3 whitespace-nowrap text-right">
+                        <div className="inline-flex gap-2">
+                          <button
+                            type="button"
+                            disabled={pendingId === r.id || r.status === "attended"}
+                            onClick={() => onSetStatus(r.id, "attended")}
+                            className="rounded-full bg-emerald-100 text-emerald-700 px-3 py-1.5 text-xs font-medium hover:brightness-95 transition disabled:opacity-40"
+                          >
+                            Presente
+                          </button>
+                          <button
+                            type="button"
+                            disabled={pendingId === r.id || r.status === "cancelled"}
+                            onClick={() => onSetStatus(r.id, "cancelled")}
+                            className="rounded-full bg-red-100 text-red-700 px-3 py-1.5 text-xs font-medium hover:brightness-95 transition disabled:opacity-40"
+                          >
+                            Cancelado
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1029,24 +1065,30 @@ function buildWhatsAppLink(
   },
   useWebClient = false,
 ): string {
-  const parts: string[] = [
-    "Hola, confirmo mi turno de ecografía.",
+  const parts: string[] = useWebClient
+    ? ["Hola, confirmamos su turno de ecografía."]
+    : ["Hola, confirmo mi turno de ecografía."];
+
+  parts.push(
     "",
     `Paciente: ${data.name}`,
     `Estudio: ${data.studyName}`,
     `Fecha: ${data.date}`,
     `Hora: ${data.slot}`,
-  ];
+  );
 
-  if (data.preparation) {
-    parts.push("", "Preparación:", data.preparation);
+  if (useWebClient) {
+    parts.push("", "Preparación:", data.preparation || "-");
+    parts.push("", "Observaciones:", data.notes || "-");
+  } else {
+    if (data.preparation) {
+      parts.push("", "Preparación:", data.preparation);
+    }
+    if (data.notes) {
+      parts.push("", "Observaciones:", data.notes);
+    }
+    parts.push("", "Confirmo asistencia.");
   }
-
-  if (data.notes) {
-    parts.push("", "Observaciones:", data.notes);
-  }
-
-  parts.push("", "Confirmo asistencia.");
 
   const text = parts.join("\n");
   const clean = number.replace(/[^0-9]/g, "");
