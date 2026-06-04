@@ -938,10 +938,14 @@ function ReceptionList({
   reservations,
   loading,
   onRefresh,
+  onSetStatus,
+  pendingId,
 }: {
   reservations: ReceptionItem[];
   loading: boolean;
   onRefresh: () => void;
+  onSetStatus: (id: string, status: "attended" | "cancelled") => void;
+  pendingId?: string;
 }) {
   return (
     <section className="mx-auto max-w-5xl px-5 pt-6 pb-20">
