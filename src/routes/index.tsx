@@ -921,10 +921,22 @@ type ReceptionItem = {
 
 function statusMeta(status: string): { label: string; dot: string; rowClass: string } {
   switch (status) {
-    case "attended":
+    case "present":
       return {
         label: "🟢 Presente",
         dot: "bg-emerald-500",
+        rowClass: "bg-emerald-50/70",
+      };
+    case "in_progress":
+      return {
+        label: "🔵 En atención",
+        dot: "bg-sky-500",
+        rowClass: "bg-sky-50/70",
+      };
+    case "attended":
+      return {
+        label: "✅ Atendido",
+        dot: "bg-teal-500",
         rowClass: "bg-teal-100/70",
       };
     case "cancelled":
