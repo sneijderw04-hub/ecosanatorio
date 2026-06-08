@@ -293,7 +293,7 @@ export const listReceptionReservations = createServerFn({ method: "GET" }).handl
 
     const { data, error } = await supabaseAdmin
       .from("reservations")
-      .select("id, patient_name, date, slot_time, status, study:study_types(name)")
+      .select("id, patient_name, date, slot_time, status, intake_at, attended_at, study:study_types(name)")
       .gte("date", fromStr)
       .order("date", { ascending: true })
       .order("slot_time", { ascending: true })
