@@ -10,6 +10,8 @@ import {
   Plus,
   Stethoscope,
   LogOut,
+  LogIn,
+  Timer,
   ShieldAlert,
   Edit2,
   Save,
