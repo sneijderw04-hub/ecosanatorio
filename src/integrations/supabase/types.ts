@@ -55,9 +55,11 @@ export type Database = {
       }
       reservations: {
         Row: {
+          attended_at: string | null
           created_at: string
           date: string
           id: string
+          intake_at: string | null
           manage_token: string
           notes: string
           patient_email: string
@@ -68,9 +70,11 @@ export type Database = {
           study_id: string | null
         }
         Insert: {
+          attended_at?: string | null
           created_at?: string
           date: string
           id?: string
+          intake_at?: string | null
           manage_token?: string
           notes?: string
           patient_email: string
@@ -81,9 +85,11 @@ export type Database = {
           study_id?: string | null
         }
         Update: {
+          attended_at?: string | null
           created_at?: string
           date?: string
           id?: string
+          intake_at?: string | null
           manage_token?: string
           notes?: string
           patient_email?: string
