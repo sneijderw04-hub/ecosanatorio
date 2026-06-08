@@ -391,6 +391,7 @@ function ReservationsPanel() {
                     <th className="text-left py-2 pr-3">Email</th>
                     <th className="text-left py-2 pr-3">Estudio</th>
                     <th className="text-left py-2 pr-3">Estado</th>
+                    <th className="text-left py-2 pr-3">Atención</th>
                     <th className="text-right py-2">Acciones</th>
                   </tr>
                 </thead>
