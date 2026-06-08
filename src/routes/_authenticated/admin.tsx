@@ -250,6 +250,15 @@ function ReservationsPanel() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const intakeMut = useMutation({
+    mutationFn: (id: string) => intakeFn({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Ingreso registrado — cronómetro iniciado");
+      qc.invalidateQueries({ queryKey: ["admin-reservations"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   const deleteMut = useMutation({
     mutationFn: (ids: string[]) => deleteFn({ data: { ids } }),
     onSuccess: (res: { deleted: number }) => {
