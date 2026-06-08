@@ -158,6 +158,8 @@ type ResRow = {
   patient_email: string;
   status: string;
   created_at: string;
+  intake_at?: string | null;
+  attended_at?: string | null;
   study?: { id: string; name: string } | null;
 };
 type ResTab = "activos" | "atendidos" | "historial";
@@ -165,17 +167,51 @@ type ResTab = "activos" | "atendidos" | "historial";
 function StatusBadge({ status }: { status: string }) {
   const map: Record<string, string> = {
     active: "bg-mint/50 text-foreground",
+    present: "bg-emerald-100 text-emerald-700",
+    in_progress: "bg-sky-100 text-sky-700",
     attended: "bg-primary/25 text-primary-foreground",
     cancelled: "bg-busy/30 text-busy-foreground",
   };
   const label: Record<string, string> = {
     active: "Confirmado",
+    present: "Presente",
+    in_progress: "En atención",
     attended: "Atendido",
     cancelled: "Cancelado",
   };
   return (
     <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${map[status] ?? "bg-muted"}`}>
       {label[status] ?? status}
+    </span>
+  );
+}
+
+function formatDuration(seconds: number) {
+  if (seconds < 0) seconds = 0;
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+  const mm = String(m).padStart(2, "0");
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function formatTime(iso: string) {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+// Live attention timer, counts up from intake_at while the patient is being attended.
+function LiveTimer({ intakeAt }: { intakeAt: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const elapsed = Math.floor((now - new Date(intakeAt).getTime()) / 1000);
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 text-sky-700 px-2.5 py-0.5 text-xs font-semibold tabular-nums">
+      <Timer className="size-3" /> {formatDuration(elapsed)}
     </span>
   );
 }
