@@ -308,6 +308,8 @@ export const listReceptionReservations = createServerFn({ method: "GET" }).handl
         date: r.date,
         slot: (r.slot_time ?? "").slice(0, 5),
         status: r.status,
+        intake_at: r.intake_at ?? null,
+        attended_at: r.attended_at ?? null,
       })),
     };
   },
