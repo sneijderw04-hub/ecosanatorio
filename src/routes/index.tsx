@@ -982,10 +982,16 @@ function ReceptionList({
 
         <div className="flex flex-wrap gap-4 mb-4 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full bg-amber-400" /> Ausente
+          </span>
+          <span className="inline-flex items-center gap-1.5">
             <span className="size-2.5 rounded-full bg-emerald-500" /> Presente
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-full bg-amber-400" /> Ausente
+            <span className="size-2.5 rounded-full bg-sky-500" /> En atención
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full bg-teal-500" /> Atendido
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="size-2.5 rounded-full bg-red-500" /> Cancelado
