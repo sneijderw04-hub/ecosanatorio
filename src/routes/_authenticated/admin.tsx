@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -10,6 +10,8 @@ import {
   Plus,
   Stethoscope,
   LogOut,
+  LogIn,
+  Timer,
   ShieldAlert,
   Edit2,
   Save,
@@ -30,6 +32,7 @@ import {
   adminListSchedule,
   adminListStudies,
   adminMarkAttended,
+  adminSetIntake,
   adminRemoveBlockedDate,
   adminSetWhatsappNumber,
   adminUpsertSchedule,
@@ -155,6 +158,8 @@ type ResRow = {
   patient_email: string;
   status: string;
   created_at: string;
+  intake_at?: string | null;
+  attended_at?: string | null;
   study?: { id: string; name: string } | null;
 };
 type ResTab = "activos" | "atendidos" | "historial";
@@ -162,17 +167,51 @@ type ResTab = "activos" | "atendidos" | "historial";
 function StatusBadge({ status }: { status: string }) {
   const map: Record<string, string> = {
     active: "bg-mint/50 text-foreground",
+    present: "bg-emerald-100 text-emerald-700",
+    in_progress: "bg-sky-100 text-sky-700",
     attended: "bg-primary/25 text-primary-foreground",
     cancelled: "bg-busy/30 text-busy-foreground",
   };
   const label: Record<string, string> = {
     active: "Confirmado",
+    present: "Presente",
+    in_progress: "En atención",
     attended: "Atendido",
     cancelled: "Cancelado",
   };
   return (
     <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${map[status] ?? "bg-muted"}`}>
       {label[status] ?? status}
+    </span>
+  );
+}
+
+function formatDuration(seconds: number) {
+  if (seconds < 0) seconds = 0;
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+  const mm = String(m).padStart(2, "0");
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function formatTime(iso: string) {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+// Live attention timer, counts up from intake_at while the patient is being attended.
+function LiveTimer({ intakeAt }: { intakeAt: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const elapsed = Math.floor((now - new Date(intakeAt).getTime()) / 1000);
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 text-sky-700 px-2.5 py-0.5 text-xs font-semibold tabular-nums">
+      <Timer className="size-3" /> {formatDuration(elapsed)}
     </span>
   );
 }
@@ -187,6 +226,7 @@ function ReservationsPanel() {
   const listFn = useServerFn(adminListReservations);
   const cancelFn = useServerFn(adminCancelReservation);
   const attendFn = useServerFn(adminMarkAttended);
+  const intakeFn = useServerFn(adminSetIntake);
   const deleteFn = useServerFn(adminDeleteCancelledReservations);
   const q = useQuery({ queryKey: ["admin-reservations"], queryFn: () => listFn() });
   const [tab, setTab] = useState<ResTab>("activos");
@@ -205,6 +245,15 @@ function ReservationsPanel() {
     mutationFn: (id: string) => attendFn({ data: { id } }),
     onSuccess: () => {
       toast.success("Paciente marcado como atendido");
+      qc.invalidateQueries({ queryKey: ["admin-reservations"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const intakeMut = useMutation({
+    mutationFn: (id: string) => intakeFn({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Ingreso registrado — cronómetro iniciado");
       qc.invalidateQueries({ queryKey: ["admin-reservations"] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -240,7 +289,9 @@ function ReservationsPanel() {
   };
 
   const all = (q.data?.reservations ?? []) as ResRow[];
-  const active = all.filter((r) => r.status === "active");
+  const active = all.filter(
+    (r) => r.status === "active" || r.status === "present" || r.status === "in_progress",
+  );
   const attended = all.filter((r) => r.status === "attended");
   const cancelled = all.filter((r) => r.status === "cancelled");
 
@@ -340,24 +391,54 @@ function ReservationsPanel() {
                     <th className="text-left py-2 pr-3">Email</th>
                     <th className="text-left py-2 pr-3">Estudio</th>
                     <th className="text-left py-2 pr-3">Estado</th>
+                    <th className="text-left py-2 pr-3">Atención</th>
                     <th className="text-right py-2">Acciones</th>
                   </tr>
                 </thead>
                 <tbody>
                   {active.map((r) => (
-                    <tr key={r.id} className="border-t border-border">
+                    <tr
+                      key={r.id}
+                      className={[
+                        "border-t border-border",
+                        r.status === "present" ? "bg-emerald-50/60" : "",
+                        r.status === "in_progress" ? "bg-sky-50/60" : "",
+                      ].join(" ")}
+                    >
                       <td className="py-2 pr-3">{formatDateLabel(r.date)}</td>
                       <td className="py-2 pr-3">{r.slot_time.slice(0, 5)}</td>
                       <td className="py-2 pr-3">{r.patient_name}</td>
                       <td className="py-2 pr-3">{r.patient_email}</td>
                       <td className="py-2 pr-3">{r.study?.name ?? "—"}</td>
                       <td className="py-2 pr-3"><StatusBadge status={r.status} /></td>
+                      <td className="py-2 pr-3 whitespace-nowrap">
+                        {r.status === "in_progress" && r.intake_at ? (
+                          <span className="inline-flex flex-col gap-0.5">
+                            <LiveTimer intakeAt={r.intake_at} />
+                            <span className="text-[10px] text-muted-foreground">
+                              Ingreso {formatTime(r.intake_at)}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </td>
                       <td className="py-2">
                         <div className="flex items-center justify-end gap-2">
+                          {r.status !== "in_progress" && (
+                            <button
+                              onClick={() => intakeMut.mutate(r.id)}
+                              disabled={intakeMut.isPending}
+                              title="Registrar ingreso e iniciar cronómetro"
+                              className="inline-flex items-center gap-1 text-xs rounded-full bg-sky-100 text-sky-700 px-3 py-1 hover:brightness-95 disabled:opacity-50"
+                            >
+                              <LogIn className="size-3" /> Ingreso
+                            </button>
+                          )}
                           <button
                             onClick={() => attendMut.mutate(r.id)}
                             disabled={attendMut.isPending}
-                            title="Marcar como atendido"
+                            title="Finalizar atención y marcar como atendido"
                             className="inline-flex items-center gap-1 text-xs rounded-full bg-mint/50 text-foreground px-3 py-1 hover:brightness-95 disabled:opacity-50"
                           >
                             <Check className="size-3" /> Atendido
@@ -403,7 +484,21 @@ function ReservationsPanel() {
                             {r.study?.name ?? "—"}
                           </p>
                         </div>
+                        {r.intake_at && r.attended_at && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-primary/15 text-primary-foreground px-2.5 py-0.5 text-xs font-semibold tabular-nums"
+                            title={`Ingreso ${formatTime(r.intake_at)} · Fin ${formatTime(r.attended_at)}`}
+                          >
+                            <Timer className="size-3" />
+                            {formatDuration(
+                              (new Date(r.attended_at).getTime() -
+                                new Date(r.intake_at).getTime()) /
+                                1000,
+                            )}
+                          </span>
+                        )}
                         <StatusBadge status={r.status} />
+
                       </div>
                     ))}
                   </div>

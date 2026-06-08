@@ -219,7 +219,7 @@ function Index() {
   });
   const setStatusFn = useServerFn(receptionSetStatus);
   const setStatusMut = useMutation({
-    mutationFn: (vars: { id: string; status: "attended" | "cancelled" }) =>
+    mutationFn: (vars: { id: string; status: "present" | "cancelled" }) =>
       setStatusFn({ data: vars }),
     onSuccess: () => receptionQ.refetch(),
     onError: (e: unknown) =>
@@ -921,10 +921,22 @@ type ReceptionItem = {
 
 function statusMeta(status: string): { label: string; dot: string; rowClass: string } {
   switch (status) {
-    case "attended":
+    case "present":
       return {
         label: "🟢 Presente",
         dot: "bg-emerald-500",
+        rowClass: "bg-emerald-50/70",
+      };
+    case "in_progress":
+      return {
+        label: "🔵 En atención",
+        dot: "bg-sky-500",
+        rowClass: "bg-sky-50/70",
+      };
+    case "attended":
+      return {
+        label: "✅ Atendido",
+        dot: "bg-teal-500",
         rowClass: "bg-teal-100/70",
       };
     case "cancelled":
@@ -944,7 +956,7 @@ function ReceptionList({
   reservations: ReceptionItem[];
   loading: boolean;
   onRefresh: () => void;
-  onSetStatus: (id: string, status: "attended" | "cancelled") => void;
+  onSetStatus: (id: string, status: "present" | "cancelled") => void;
   pendingId?: string;
 }) {
   return (
@@ -970,10 +982,16 @@ function ReceptionList({
 
         <div className="flex flex-wrap gap-4 mb-4 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full bg-amber-400" /> Ausente
+          </span>
+          <span className="inline-flex items-center gap-1.5">
             <span className="size-2.5 rounded-full bg-emerald-500" /> Presente
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-full bg-amber-400" /> Ausente
+            <span className="size-2.5 rounded-full bg-sky-500" /> En atención
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full bg-teal-500" /> Atendido
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="size-2.5 rounded-full bg-red-500" /> Cancelado
@@ -1023,8 +1041,13 @@ function ReceptionList({
                         <div className="inline-flex gap-2">
                           <button
                             type="button"
-                            disabled={pendingId === r.id || r.status === "attended"}
-                            onClick={() => onSetStatus(r.id, "attended")}
+                            disabled={
+                              pendingId === r.id ||
+                              r.status === "present" ||
+                              r.status === "in_progress" ||
+                              r.status === "attended"
+                            }
+                            onClick={() => onSetStatus(r.id, "present")}
                             className="rounded-full bg-emerald-100 text-emerald-700 px-3 py-1.5 text-xs font-medium hover:brightness-95 transition disabled:opacity-40"
                           >
                             Presente
