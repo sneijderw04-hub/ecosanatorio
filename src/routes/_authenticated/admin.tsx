@@ -226,6 +226,7 @@ function ReservationsPanel() {
   const listFn = useServerFn(adminListReservations);
   const cancelFn = useServerFn(adminCancelReservation);
   const attendFn = useServerFn(adminMarkAttended);
+  const intakeFn = useServerFn(adminSetIntake);
   const deleteFn = useServerFn(adminDeleteCancelledReservations);
   const q = useQuery({ queryKey: ["admin-reservations"], queryFn: () => listFn() });
   const [tab, setTab] = useState<ResTab>("activos");
