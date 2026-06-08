@@ -1035,8 +1035,13 @@ function ReceptionList({
                         <div className="inline-flex gap-2">
                           <button
                             type="button"
-                            disabled={pendingId === r.id || r.status === "attended"}
-                            onClick={() => onSetStatus(r.id, "attended")}
+                            disabled={
+                              pendingId === r.id ||
+                              r.status === "present" ||
+                              r.status === "in_progress" ||
+                              r.status === "attended"
+                            }
+                            onClick={() => onSetStatus(r.id, "present")}
                             className="rounded-full bg-emerald-100 text-emerald-700 px-3 py-1.5 text-xs font-medium hover:brightness-95 transition disabled:opacity-40"
                           >
                             Presente
