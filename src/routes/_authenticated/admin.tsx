@@ -289,7 +289,9 @@ function ReservationsPanel() {
   };
 
   const all = (q.data?.reservations ?? []) as ResRow[];
-  const active = all.filter((r) => r.status === "active");
+  const active = all.filter(
+    (r) => r.status === "active" || r.status === "present" || r.status === "in_progress",
+  );
   const attended = all.filter((r) => r.status === "attended");
   const cancelled = all.filter((r) => r.status === "cancelled");
 
