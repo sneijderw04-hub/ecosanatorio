@@ -317,12 +317,14 @@ export const listReceptionReservations = createServerFn({ method: "GET" }).handl
 
 // Reception (PIN-based admin) quick status update. Uses supabaseAdmin so it
 // stays in sync with the main admin panel (same reservations table).
+// Reception only marks arrival ("present") or cancellation — it never marks a
+// patient as attended. "Atendido" is confirmed by the admin from their panel.
 export const receptionSetStatus = createServerFn({ method: "POST" })
   .inputValidator((input) =>
     z
       .object({
         id: z.string().uuid(),
-        status: z.enum(["attended", "cancelled", "active"]),
+        status: z.enum(["present", "cancelled", "active"]),
       })
       .parse(input),
   )
