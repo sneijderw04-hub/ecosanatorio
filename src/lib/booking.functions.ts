@@ -357,7 +357,7 @@ export const adminListReservations = createServerFn({ method: "GET" })
     await assertAdmin(context.userId);
     const { data, error } = await supabaseAdmin
       .from("reservations")
-      .select("id, date, slot_time, patient_name, patient_email, status, created_at, study:study_types(id, name)")
+      .select("id, date, slot_time, patient_name, patient_email, status, created_at, intake_at, attended_at, study:study_types(id, name)")
       .order("date", { ascending: true })
       .order("slot_time", { ascending: true });
     if (error) throw new Error(error.message);
