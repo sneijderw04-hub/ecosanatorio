@@ -30,6 +30,7 @@ import {
   adminListSchedule,
   adminListStudies,
   adminMarkAttended,
+  adminSetIntake,
   adminRemoveBlockedDate,
   adminSetWhatsappNumber,
   adminUpsertSchedule,
