@@ -956,7 +956,7 @@ function ReceptionList({
   reservations: ReceptionItem[];
   loading: boolean;
   onRefresh: () => void;
-  onSetStatus: (id: string, status: "attended" | "cancelled") => void;
+  onSetStatus: (id: string, status: "present" | "cancelled") => void;
   pendingId?: string;
 }) {
   return (
