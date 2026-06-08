@@ -484,7 +484,21 @@ function ReservationsPanel() {
                             {r.study?.name ?? "—"}
                           </p>
                         </div>
+                        {r.intake_at && r.attended_at && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-primary/15 text-primary-foreground px-2.5 py-0.5 text-xs font-semibold tabular-nums"
+                            title={`Ingreso ${formatTime(r.intake_at)} · Fin ${formatTime(r.attended_at)}`}
+                          >
+                            <Timer className="size-3" />
+                            {formatDuration(
+                              (new Date(r.attended_at).getTime() -
+                                new Date(r.intake_at).getTime()) /
+                                1000,
+                            )}
+                          </span>
+                        )}
                         <StatusBadge status={r.status} />
+
                       </div>
                     ))}
                   </div>
