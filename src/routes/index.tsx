@@ -219,7 +219,7 @@ function Index() {
   });
   const setStatusFn = useServerFn(receptionSetStatus);
   const setStatusMut = useMutation({
-    mutationFn: (vars: { id: string; status: "attended" | "cancelled" }) =>
+    mutationFn: (vars: { id: string; status: "present" | "cancelled" }) =>
       setStatusFn({ data: vars }),
     onSuccess: () => receptionQ.refetch(),
     onError: (e: unknown) =>
