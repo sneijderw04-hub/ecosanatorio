@@ -397,19 +397,48 @@ function ReservationsPanel() {
                 </thead>
                 <tbody>
                   {active.map((r) => (
-                    <tr key={r.id} className="border-t border-border">
+                    <tr
+                      key={r.id}
+                      className={[
+                        "border-t border-border",
+                        r.status === "present" ? "bg-emerald-50/60" : "",
+                        r.status === "in_progress" ? "bg-sky-50/60" : "",
+                      ].join(" ")}
+                    >
                       <td className="py-2 pr-3">{formatDateLabel(r.date)}</td>
                       <td className="py-2 pr-3">{r.slot_time.slice(0, 5)}</td>
                       <td className="py-2 pr-3">{r.patient_name}</td>
                       <td className="py-2 pr-3">{r.patient_email}</td>
                       <td className="py-2 pr-3">{r.study?.name ?? "—"}</td>
                       <td className="py-2 pr-3"><StatusBadge status={r.status} /></td>
+                      <td className="py-2 pr-3 whitespace-nowrap">
+                        {r.status === "in_progress" && r.intake_at ? (
+                          <span className="inline-flex flex-col gap-0.5">
+                            <LiveTimer intakeAt={r.intake_at} />
+                            <span className="text-[10px] text-muted-foreground">
+                              Ingreso {formatTime(r.intake_at)}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </td>
                       <td className="py-2">
                         <div className="flex items-center justify-end gap-2">
+                          {r.status !== "in_progress" && (
+                            <button
+                              onClick={() => intakeMut.mutate(r.id)}
+                              disabled={intakeMut.isPending}
+                              title="Registrar ingreso e iniciar cronómetro"
+                              className="inline-flex items-center gap-1 text-xs rounded-full bg-sky-100 text-sky-700 px-3 py-1 hover:brightness-95 disabled:opacity-50"
+                            >
+                              <LogIn className="size-3" /> Ingreso
+                            </button>
+                          )}
                           <button
                             onClick={() => attendMut.mutate(r.id)}
                             disabled={attendMut.isPending}
-                            title="Marcar como atendido"
+                            title="Finalizar atención y marcar como atendido"
                             className="inline-flex items-center gap-1 text-xs rounded-full bg-mint/50 text-foreground px-3 py-1 hover:brightness-95 disabled:opacity-50"
                           >
                             <Check className="size-3" /> Atendido
