@@ -377,16 +377,44 @@ export const adminCancelReservation = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-export const adminMarkAttended = createServerFn({ method: "POST" })
+// Admin marks the start of the consultation ("Ingreso"). This starts the
+// attention timer by storing intake_at and moving the patient to "in_progress".
+export const adminSetIntake = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     await assertAdmin(context.userId);
     const { error } = await supabaseAdmin
       .from("reservations")
-      .update({ status: "attended" })
+      .update({ status: "in_progress", intake_at: new Date().toISOString() })
       .eq("id", data.id)
-      .eq("status", "active");
+      .in("status", ["active", "present"]);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+// Admin confirms the consultation finished ("Atendido"). This stops the timer
+// by storing attended_at; total duration = attended_at - intake_at.
+export const adminMarkAttended = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const now = new Date().toISOString();
+    // Fetch current row to preserve intake_at (or backfill if missing).
+    const { data: row, error: fetchErr } = await supabaseAdmin
+      .from("reservations")
+      .select("intake_at, status")
+      .eq("id", data.id)
+      .maybeSingle();
+    if (fetchErr) throw new Error(fetchErr.message);
+    if (!row) throw new Error("Turno no encontrado.");
+    const intake_at = row.intake_at ?? now;
+    const { error } = await supabaseAdmin
+      .from("reservations")
+      .update({ status: "attended", attended_at: now, intake_at })
+      .eq("id", data.id)
+      .in("status", ["active", "present", "in_progress"]);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
