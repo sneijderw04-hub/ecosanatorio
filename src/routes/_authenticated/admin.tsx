@@ -123,6 +123,7 @@ function AdminPage() {
         <div className="flex flex-wrap gap-2 mb-6">
           {([
             ["reservas", "Reservas"],
+            ["pacientes", "Pacientes"],
             ["estudios", "Estudios"],
             ["horarios", "Horarios"],
             ["bloqueadas", "Fechas bloqueadas"],
@@ -144,6 +145,7 @@ function AdminPage() {
         </div>
 
         {tab === "reservas" && <ReservationsPanel />}
+        {tab === "pacientes" && <PatientsPanel />}
         {tab === "estudios" && <StudiesPanel />}
         {tab === "horarios" && <SchedulePanel />}
         {tab === "bloqueadas" && <BlockedDatesPanel />}
