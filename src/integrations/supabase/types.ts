@@ -53,6 +53,53 @@ export type Database = {
         }
         Relationships: []
       }
+      patient_history: {
+        Row: {
+          created_at: string
+          diagnosis: string
+          id: string
+          observations: string
+          patient_name: string
+          patient_phone: string
+          study_date: string
+          study_id: string | null
+          study_name: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          diagnosis?: string
+          id?: string
+          observations?: string
+          patient_name?: string
+          patient_phone?: string
+          study_date: string
+          study_id?: string | null
+          study_name?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          diagnosis?: string
+          id?: string
+          observations?: string
+          patient_name?: string
+          patient_phone?: string
+          study_date?: string
+          study_id?: string | null
+          study_name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "patient_history_study_id_fkey"
+            columns: ["study_id"]
+            isOneToOne: false
+            referencedRelation: "study_types"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       reservations: {
         Row: {
           attended_at: string | null
