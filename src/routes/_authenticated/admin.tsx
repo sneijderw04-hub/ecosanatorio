@@ -585,6 +585,334 @@ function ReservationsPanel() {
 }
 
 // ---------- ESTUDIOS ----------
+// ---------- PACIENTES: Historial Ecográfico ----------
+
+type PatientResult = {
+  key: string;
+  name: string;
+  phone: string;
+  email: string;
+  lastDate: string;
+  lastStudy: string;
+  lastSlot: string;
+};
+
+type HistoryEntry = {
+  id: string;
+  study_name: string;
+  study_date: string;
+  diagnosis: string;
+  observations: string;
+  created_at: string;
+};
+
+function PatientsPanel() {
+  const searchFn = useServerFn(adminSearchPatients);
+  const [term, setTerm] = useState("");
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<PatientResult | null>(null);
+
+  const searchQ = useQuery({
+    queryKey: ["admin-patient-search", query],
+    queryFn: () => searchFn({ data: { query } }),
+    enabled: query.trim().length >= 1,
+  });
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setQuery(term.trim());
+    setSelected(null);
+  };
+
+  return (
+    <div className="space-y-5">
+      <Card>
+        <div className="flex items-center gap-2 mb-4">
+          <Users className="size-5 text-primary-foreground" />
+          <h2 className="text-lg font-semibold">Pacientes</h2>
+        </div>
+        <form onSubmit={submit} className="flex gap-2">
+          <input
+            value={term}
+            onChange={(e) => setTerm(e.target.value)}
+            placeholder="Buscar por nombre o teléfono…"
+            className="flex-1 rounded-full border border-border px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+          />
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-sm"
+          >
+            <Search className="size-4" /> Buscar
+          </button>
+        </form>
+
+        {query.trim().length >= 1 && (
+          <div className="mt-4">
+            {searchQ.isLoading ? (
+              <p className="text-sm text-muted-foreground">Buscando…</p>
+            ) : (searchQ.data?.patients ?? []).length === 0 ? (
+              <p className="text-sm text-muted-foreground">No se encontraron pacientes.</p>
+            ) : (
+              <ul className="divide-y divide-border">
+                {(searchQ.data?.patients ?? []).map((p) => (
+                  <li key={p.key}>
+                    <button
+                      onClick={() => setSelected(p)}
+                      className={[
+                        "w-full text-left py-2.5 px-2 rounded-lg transition flex items-center justify-between gap-3",
+                        selected?.key === p.key ? "bg-mint/40" : "hover:bg-muted",
+                      ].join(" ")}
+                    >
+                      <span>
+                        <span className="font-medium text-sm">{p.name || "—"}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {p.phone || "Sin teléfono"} · último: {p.lastStudy || "—"} ({formatDateLabel(p.lastDate)})
+                        </span>
+                      </span>
+                      <ChevronDown className="size-4 text-muted-foreground -rotate-90" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </Card>
+
+      {selected && <PatientHistory patient={selected} />}
+    </div>
+  );
+}
+
+function PatientHistory({ patient }: { patient: PatientResult }) {
+  const qc = useQueryClient();
+  const listFn = useServerFn(adminListPatientHistory);
+  const addFn = useServerFn(adminAddPatientHistory);
+  const delFn = useServerFn(adminDeletePatientHistory);
+  const studiesFn = useServerFn(adminListStudies);
+  const [open, setOpen] = useState(true);
+  const [adding, setAdding] = useState(false);
+
+  const today = (() => {
+    const n = new Date();
+    return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+  })();
+  const [form, setForm] = useState({ study_id: "", study_date: today, diagnosis: "", observations: "" });
+
+  const historyKey = ["admin-patient-history", patient.key];
+  const histQ = useQuery({
+    queryKey: historyKey,
+    queryFn: () => listFn({ data: { phone: patient.phone } }),
+  });
+  const studiesQ = useQuery({ queryKey: ["admin-studies"], queryFn: () => studiesFn() });
+
+  const addMut = useMutation({
+    mutationFn: () =>
+      addFn({
+        data: {
+          patient_phone: patient.phone,
+          patient_name: patient.name,
+          study_id: form.study_id,
+          study_date: form.study_date,
+          diagnosis: form.diagnosis,
+          observations: form.observations,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Entrada agregada al historial");
+      setAdding(false);
+      setForm({ study_id: "", study_date: today, diagnosis: "", observations: "" });
+      qc.invalidateQueries({ queryKey: historyKey });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const delMut = useMutation({
+    mutationFn: (id: string) => delFn({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Entrada eliminada");
+      qc.invalidateQueries({ queryKey: historyKey });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const entries = (histQ.data?.entries ?? []) as HistoryEntry[];
+  const lastAttention = histQ.data?.lastAttention ?? null;
+  const lastEntry = entries[0] ?? null;
+
+  return (
+    <Card>
+      <div className="flex items-center justify-between mb-1">
+        <div>
+          <h3 className="text-lg font-semibold">{patient.name || "Paciente"}</h3>
+          <p className="text-xs text-muted-foreground">{patient.phone || "Sin teléfono"}</p>
+        </div>
+      </div>
+
+      {/* Summary */}
+      <div className="grid gap-3 sm:grid-cols-3 mt-3">
+        <div className="rounded-xl bg-muted/50 p-3">
+          <p className="text-[11px] uppercase tracking-wide text-muted-foreground flex items-center gap-1">
+            <Activity className="size-3" /> Última atención
+          </p>
+          <p className="text-sm font-medium mt-0.5">
+            {lastAttention ? formatDateLabel(lastAttention.date) : "—"}
+          </p>
+        </div>
+        <div className="rounded-xl bg-muted/50 p-3">
+          <p className="text-[11px] uppercase tracking-wide text-muted-foreground flex items-center gap-1">
+            <FileText className="size-3" /> Último estudio
+          </p>
+          <p className="text-sm font-medium mt-0.5">
+            {lastEntry?.study_name ?? lastAttention?.study ?? "—"}
+          </p>
+        </div>
+        <div className="rounded-xl bg-muted/50 p-3">
+          <p className="text-[11px] uppercase tracking-wide text-muted-foreground flex items-center gap-1">
+            <Stethoscope className="size-3" /> Último diagnóstico
+          </p>
+          <p className="text-sm font-medium mt-0.5 line-clamp-2">
+            {lastEntry?.diagnosis || "—"}
+          </p>
+        </div>
+      </div>
+
+      {/* Collapsible history */}
+      <div className="mt-4 border-t border-border pt-3">
+        <button
+          onClick={() => setOpen((v) => !v)}
+          className="flex w-full items-center justify-between text-sm font-medium"
+        >
+          <span className="flex items-center gap-1.5">
+            <FileText className="size-4 text-primary-foreground" /> Historial Ecográfico ({entries.length})
+          </span>
+          <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+
+        {open && (
+          <div className="mt-3 space-y-3">
+            <div className="flex justify-end">
+              <button
+                onClick={() => setAdding((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-xs"
+              >
+                {adding ? <X className="size-3.5" /> : <Plus className="size-3.5" />}
+                {adding ? "Cancelar" : "Nueva entrada"}
+              </button>
+            </div>
+
+            {adding && (
+              <div className="rounded-xl border border-border p-3 space-y-2.5 bg-white">
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <label className="text-xs">
+                    <span className="block mb-1 text-muted-foreground">Tipo de estudio</span>
+                    <select
+                      value={form.study_id}
+                      onChange={(e) => setForm((f) => ({ ...f, study_id: e.target.value }))}
+                      className="w-full rounded-md border border-input px-2.5 py-1.5 text-sm bg-white"
+                    >
+                      <option value="">Seleccionar…</option>
+                      {(studiesQ.data?.studies ?? []).map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-xs">
+                    <span className="block mb-1 text-muted-foreground">Fecha del estudio</span>
+                    <input
+                      type="date"
+                      value={form.study_date}
+                      onChange={(e) => setForm((f) => ({ ...f, study_date: e.target.value }))}
+                      className="w-full rounded-md border border-input px-2.5 py-1.5 text-sm"
+                    />
+                  </label>
+                </div>
+                <label className="text-xs block">
+                  <span className="block mb-1 text-muted-foreground">Diagnóstico / conclusión</span>
+                  <textarea
+                    value={form.diagnosis}
+                    onChange={(e) => setForm((f) => ({ ...f, diagnosis: e.target.value }))}
+                    rows={2}
+                    className="w-full rounded-md border border-input px-2.5 py-1.5 text-sm"
+                  />
+                </label>
+                <label className="text-xs block">
+                  <span className="block mb-1 text-muted-foreground">Observaciones (opcional)</span>
+                  <textarea
+                    value={form.observations}
+                    onChange={(e) => setForm((f) => ({ ...f, observations: e.target.value }))}
+                    rows={2}
+                    className="w-full rounded-md border border-input px-2.5 py-1.5 text-sm"
+                  />
+                </label>
+                <div className="flex justify-end">
+                  <button
+                    onClick={() => {
+                      if (!form.study_id) return toast.error("Seleccioná un tipo de estudio.");
+                      if (!form.study_date) return toast.error("Indicá la fecha del estudio.");
+                      addMut.mutate();
+                    }}
+                    disabled={addMut.isPending}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-xs disabled:opacity-50"
+                  >
+                    <Save className="size-3.5" /> Guardar
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {histQ.isLoading ? (
+              <p className="text-sm text-muted-foreground">Cargando…</p>
+            ) : entries.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Sin entradas en el historial.</p>
+            ) : (
+              <ol className="space-y-2.5">
+                {entries.map((e) => (
+                  <li key={e.id} className="rounded-xl border border-border p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-medium">{e.study_name}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {formatDateLabel(e.study_date)}
+                          </span>
+                        </div>
+                        {e.diagnosis && (
+                          <p className="text-sm mt-1">
+                            <span className="text-muted-foreground">Diagnóstico: </span>
+                            {e.diagnosis}
+                          </p>
+                        )}
+                        {e.observations && (
+                          <p className="text-sm mt-0.5">
+                            <span className="text-muted-foreground">Observaciones: </span>
+                            {e.observations}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => {
+                          if (window.confirm("¿Eliminar esta entrada del historial?")) delMut.mutate(e.id);
+                        }}
+                        title="Eliminar entrada"
+                        className="shrink-0 text-busy-foreground/70 hover:text-busy-foreground"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 type StudyRow = {
   id: string;
   name: string;
