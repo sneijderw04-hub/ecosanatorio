@@ -673,3 +673,162 @@ export const rescheduleReservationByToken = createServerFn({ method: "POST" })
 
     return { ok: true };
   });
+
+// ---------- ADMIN: Historial Ecográfico (patient ultrasound history) ----------
+
+function normalizePhone(p: string) {
+  return (p ?? "").replace(/[^0-9]/g, "");
+}
+
+// Search distinct patients from existing reservations by name or phone.
+export const adminSearchPatients = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z.object({ query: z.string().trim().min(1).max(80) }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const term = data.query.trim();
+    const digits = normalizePhone(term);
+
+    let qb = supabaseAdmin
+      .from("reservations")
+      .select(
+        "patient_name, patient_email, patient_phone, date, slot_time, status, attended_at, study:study_types(name)",
+      )
+      .order("date", { ascending: false })
+      .limit(400);
+
+    if (digits.length >= 3) {
+      qb = qb.ilike("patient_phone", `%${digits}%`);
+    } else {
+      qb = qb.ilike("patient_name", `%${term}%`);
+    }
+
+    const { data: rows, error } = await qb;
+    if (error) throw new Error(error.message);
+
+    // Group by normalized phone (fallback to lowercased name when no phone).
+    const map = new Map<
+      string,
+      {
+        key: string;
+        name: string;
+        phone: string;
+        email: string;
+        lastDate: string;
+        lastStudy: string;
+        lastSlot: string;
+      }
+    >();
+    for (const r of rows ?? []) {
+      const phone = (r.patient_phone ?? "").trim();
+      const key = normalizePhone(phone) || `name:${(r.patient_name ?? "").toLowerCase().trim()}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          name: r.patient_name ?? "",
+          phone,
+          email: r.patient_email ?? "",
+          lastDate: r.date,
+          lastStudy: (r.study as { name?: string } | null)?.name ?? "",
+          lastSlot: (r.slot_time ?? "").slice(0, 5),
+        });
+      }
+    }
+    return { patients: [...map.values()].slice(0, 30) };
+  });
+
+// List a patient's ultrasound history (by phone) plus a quick summary.
+export const adminListPatientHistory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z.object({ phone: z.string().trim().max(40).default("") }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const digits = normalizePhone(data.phone);
+    if (digits.length < 3) return { entries: [], lastAttention: null };
+
+    const [historyRes, attentionRes] = await Promise.all([
+      supabaseAdmin
+        .from("patient_history")
+        .select("id, study_name, study_date, diagnosis, observations, created_at")
+        .eq("patient_phone", digits)
+        .order("study_date", { ascending: false })
+        .order("created_at", { ascending: false }),
+      supabaseAdmin
+        .from("reservations")
+        .select("date, slot_time, attended_at, status, study:study_types(name)")
+        .eq("patient_phone", digits)
+        .eq("status", "attended")
+        .order("attended_at", { ascending: false })
+        .limit(1),
+    ]);
+    if (historyRes.error) throw new Error(historyRes.error.message);
+
+    const lastAtt = (attentionRes.data ?? [])[0];
+    return {
+      entries: historyRes.data ?? [],
+      lastAttention: lastAtt
+        ? {
+            date: lastAtt.date,
+            attended_at: lastAtt.attended_at ?? null,
+            study: (lastAtt.study as { name?: string } | null)?.name ?? "",
+          }
+        : null,
+    };
+  });
+
+export const adminAddPatientHistory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        patient_phone: z.string().trim().max(40),
+        patient_name: z.string().trim().max(120).default(""),
+        study_id: z.string().uuid(),
+        study_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        diagnosis: z.string().trim().max(2000).default(""),
+        observations: z.string().trim().max(2000).default(""),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const digits = normalizePhone(data.patient_phone);
+    if (digits.length < 3) throw new Error("Teléfono del paciente inválido.");
+
+    const study = await supabaseAdmin
+      .from("study_types")
+      .select("id, name")
+      .eq("id", data.study_id)
+      .maybeSingle();
+    if (study.error) throw new Error(study.error.message);
+    if (!study.data) throw new Error("Estudio no encontrado.");
+
+    const { error } = await supabaseAdmin.from("patient_history").insert({
+      patient_phone: digits,
+      patient_name: data.patient_name,
+      study_id: data.study_id,
+      study_name: study.data.name,
+      study_date: data.study_date,
+      diagnosis: data.diagnosis,
+      observations: data.observations,
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const adminDeletePatientHistory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const { error } = await supabaseAdmin
+      .from("patient_history")
+      .delete()
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
