@@ -93,7 +93,7 @@ export const getDaySlots = createServerFn({ method: "POST" })
     const [y, m, d] = data.date.split("-").map(Number);
     const weekday = new Date(y, m - 1, d).getDay();
 
-    const [schedRes, blockedRes, reservedRes] = await Promise.all([
+    const [schedRes, blockedRes, reservedRes, satRes] = await Promise.all([
       supabaseAdmin
         .from("weekly_schedule")
         .select("start_time, end_time, interval_minutes, active")
@@ -105,16 +105,23 @@ export const getDaySlots = createServerFn({ method: "POST" })
         .select("slot_time")
         .eq("date", data.date)
         .eq("status", "active"),
+      supabaseAdmin.from("app_settings").select("value").eq("key", "saturday_mode").maybeSingle(),
     ]);
     if (schedRes.error) throw new Error(schedRes.error.message);
     if (blockedRes.error) throw new Error(blockedRes.error.message);
     if (reservedRes.error) throw new Error(reservedRes.error.message);
 
+    const walkin = weekday === 6 && (satRes.data?.value ?? "slots") === "walkin";
+
     if (!schedRes.data || !schedRes.data.active) {
-      return { slots: [] as string[], booked: [] as string[], blocked: !!blockedRes.data };
+      return { slots: [] as string[], booked: [] as string[], blocked: !!blockedRes.data, walkin };
     }
     if (blockedRes.data) {
-      return { slots: [] as string[], booked: [] as string[], blocked: true };
+      return { slots: [] as string[], booked: [] as string[], blocked: true, walkin };
+    }
+    if (walkin) {
+      // Walk-in mode: no fixed slots; patients get a queue number on confirmation.
+      return { slots: [] as string[], booked: [] as string[], blocked: false, walkin: true };
     }
     const slots = generateSlots(
       schedRes.data.start_time.slice(0, 5),
@@ -122,7 +129,7 @@ export const getDaySlots = createServerFn({ method: "POST" })
       schedRes.data.interval_minutes,
     );
     const booked = (reservedRes.data ?? []).map((r) => r.slot_time.slice(0, 5));
-    return { slots, booked, blocked: false };
+    return { slots, booked, blocked: false, walkin: false };
   });
 
 const reservationSchema = z.object({
