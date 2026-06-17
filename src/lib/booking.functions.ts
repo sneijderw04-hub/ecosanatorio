@@ -17,10 +17,10 @@ function getBaseUrl(): string {
 // ---------- PUBLIC ----------
 
 export const getPublicConfig = createServerFn({ method: "GET" }).handler(async () => {
-  const [studies, schedule, blocked, waSetting] = await Promise.all([
+  const [studies, schedule, blocked, waSetting, satSetting] = await Promise.all([
     supabaseAdmin
       .from("study_types")
-      .select("id, name, preparation")
+      .select("id, name, preparation, enabled_days")
       .eq("active", true)
       .order("sort_order", { ascending: true }),
     supabaseAdmin
@@ -29,15 +29,20 @@ export const getPublicConfig = createServerFn({ method: "GET" }).handler(async (
       .eq("active", true),
     supabaseAdmin.from("blocked_dates").select("date, reason"),
     supabaseAdmin.from("app_settings").select("value").eq("key", "whatsapp_number").maybeSingle(),
+    supabaseAdmin.from("app_settings").select("value").eq("key", "saturday_mode").maybeSingle(),
   ]);
   if (studies.error) throw new Error(studies.error.message);
   if (schedule.error) throw new Error(schedule.error.message);
   if (blocked.error) throw new Error(blocked.error.message);
   return {
-    studies: studies.data ?? [],
+    studies: (studies.data ?? []).map((s) => ({
+      ...s,
+      enabled_days: s.enabled_days ?? [3, 5, 6],
+    })),
     schedule: schedule.data ?? [],
     blockedDates: (blocked.data ?? []).map((b) => b.date),
     whatsappNumber: (waSetting.data?.value ?? "").trim(),
+    saturdayMode: (satSetting.data?.value ?? "slots") === "walkin" ? "walkin" : "slots",
   };
 });
 
