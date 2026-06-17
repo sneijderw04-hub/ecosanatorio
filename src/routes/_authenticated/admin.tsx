@@ -947,6 +947,10 @@ function StudiesPanel() {
           preparation: data.preparation ?? "",
           active: data.active ?? true,
           sort_order: data.sort_order ?? 0,
+          enabled_days:
+            data.enabled_days && data.enabled_days.length > 0
+              ? data.enabled_days
+              : [3, 5, 6],
         },
       }),
     onSuccess: () => {
