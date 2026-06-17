@@ -17,10 +17,10 @@ function getBaseUrl(): string {
 // ---------- PUBLIC ----------
 
 export const getPublicConfig = createServerFn({ method: "GET" }).handler(async () => {
-  const [studies, schedule, blocked, waSetting] = await Promise.all([
+  const [studies, schedule, blocked, waSetting, satSetting] = await Promise.all([
     supabaseAdmin
       .from("study_types")
-      .select("id, name, preparation")
+      .select("id, name, preparation, enabled_days")
       .eq("active", true)
       .order("sort_order", { ascending: true }),
     supabaseAdmin
@@ -29,15 +29,20 @@ export const getPublicConfig = createServerFn({ method: "GET" }).handler(async (
       .eq("active", true),
     supabaseAdmin.from("blocked_dates").select("date, reason"),
     supabaseAdmin.from("app_settings").select("value").eq("key", "whatsapp_number").maybeSingle(),
+    supabaseAdmin.from("app_settings").select("value").eq("key", "saturday_mode").maybeSingle(),
   ]);
   if (studies.error) throw new Error(studies.error.message);
   if (schedule.error) throw new Error(schedule.error.message);
   if (blocked.error) throw new Error(blocked.error.message);
   return {
-    studies: studies.data ?? [],
+    studies: (studies.data ?? []).map((s) => ({
+      ...s,
+      enabled_days: s.enabled_days ?? [3, 5, 6],
+    })),
     schedule: schedule.data ?? [],
     blockedDates: (blocked.data ?? []).map((b) => b.date),
     whatsappNumber: (waSetting.data?.value ?? "").trim(),
+    saturdayMode: (satSetting.data?.value ?? "slots") === "walkin" ? "walkin" : "slots",
   };
 });
 
@@ -88,7 +93,7 @@ export const getDaySlots = createServerFn({ method: "POST" })
     const [y, m, d] = data.date.split("-").map(Number);
     const weekday = new Date(y, m - 1, d).getDay();
 
-    const [schedRes, blockedRes, reservedRes] = await Promise.all([
+    const [schedRes, blockedRes, reservedRes, satRes] = await Promise.all([
       supabaseAdmin
         .from("weekly_schedule")
         .select("start_time, end_time, interval_minutes, active")
@@ -100,16 +105,23 @@ export const getDaySlots = createServerFn({ method: "POST" })
         .select("slot_time")
         .eq("date", data.date)
         .eq("status", "active"),
+      supabaseAdmin.from("app_settings").select("value").eq("key", "saturday_mode").maybeSingle(),
     ]);
     if (schedRes.error) throw new Error(schedRes.error.message);
     if (blockedRes.error) throw new Error(blockedRes.error.message);
     if (reservedRes.error) throw new Error(reservedRes.error.message);
 
+    const walkin = weekday === 6 && (satRes.data?.value ?? "slots") === "walkin";
+
     if (!schedRes.data || !schedRes.data.active) {
-      return { slots: [] as string[], booked: [] as string[], blocked: !!blockedRes.data };
+      return { slots: [] as string[], booked: [] as string[], blocked: !!blockedRes.data, walkin };
     }
     if (blockedRes.data) {
-      return { slots: [] as string[], booked: [] as string[], blocked: true };
+      return { slots: [] as string[], booked: [] as string[], blocked: true, walkin };
+    }
+    if (walkin) {
+      // Walk-in mode: no fixed slots; patients get a queue number on confirmation.
+      return { slots: [] as string[], booked: [] as string[], blocked: false, walkin: true };
     }
     const slots = generateSlots(
       schedRes.data.start_time.slice(0, 5),
@@ -117,12 +129,12 @@ export const getDaySlots = createServerFn({ method: "POST" })
       schedRes.data.interval_minutes,
     );
     const booked = (reservedRes.data ?? []).map((r) => r.slot_time.slice(0, 5));
-    return { slots, booked, blocked: false };
+    return { slots, booked, blocked: false, walkin: false };
   });
 
 const reservationSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  slot_time: z.string().regex(/^\d{2}:\d{2}$/),
+  slot_time: z.string().regex(/^\d{2}:\d{2}$/).optional(),
   study_id: z.string().uuid(),
   patient_name: z.string().trim().min(2).max(120),
   patient_email: z.string().trim().max(200).default(""),
@@ -136,16 +148,19 @@ export const createReservation = createServerFn({ method: "POST" })
     const [y, m, d] = data.date.split("-").map(Number);
     const weekday = new Date(y, m - 1, d).getDay();
 
-    // Validate study active
+    // Validate study active + enabled for this weekday
     const study = await supabaseAdmin
       .from("study_types")
-      .select("id, name, active")
+      .select("id, name, active, enabled_days")
       .eq("id", data.study_id)
       .maybeSingle();
     if (study.error) throw new Error(study.error.message);
     if (!study.data || !study.data.active) throw new Error("Estudio no disponible.");
+    const enabledDays = study.data.enabled_days ?? [3, 5, 6];
+    if (!enabledDays.includes(weekday))
+      throw new Error("Este estudio no está habilitado para el día seleccionado.");
 
-    // Validate weekday + slot
+    // Validate weekday
     const sched = await supabaseAdmin
       .from("weekly_schedule")
       .select("start_time, end_time, interval_minutes, active")
@@ -153,13 +168,6 @@ export const createReservation = createServerFn({ method: "POST" })
       .maybeSingle();
     if (sched.error) throw new Error(sched.error.message);
     if (!sched.data || !sched.data.active) throw new Error("No atendemos ese día.");
-
-    const validSlots = generateSlots(
-      sched.data.start_time.slice(0, 5),
-      sched.data.end_time.slice(0, 5),
-      sched.data.interval_minutes,
-    );
-    if (!validSlots.includes(data.slot_time)) throw new Error("Horario inválido.");
 
     // Check blocked
     const blocked = await supabaseAdmin
@@ -169,6 +177,66 @@ export const createReservation = createServerFn({ method: "POST" })
       .maybeSingle();
     if (blocked.error) throw new Error(blocked.error.message);
     if (blocked.data) throw new Error("Esa fecha no está disponible.");
+
+    // Saturday attention modality
+    const satRes = await supabaseAdmin
+      .from("app_settings")
+      .select("value")
+      .eq("key", "saturday_mode")
+      .maybeSingle();
+    const walkin = weekday === 6 && (satRes.data?.value ?? "slots") === "walkin";
+
+    // ----- WALK-IN (order of arrival): assign correlative queue number -----
+    if (walkin) {
+      const { data: existing, error: cntErr } = await supabaseAdmin
+        .from("reservations")
+        .select("queue_number")
+        .eq("date", data.date)
+        .neq("status", "cancelled")
+        .not("queue_number", "is", null)
+        .order("queue_number", { ascending: false })
+        .limit(1);
+      if (cntErr) throw new Error(cntErr.message);
+      const nextQueue = ((existing?.[0]?.queue_number as number | null) ?? 0) + 1;
+
+      const { data: inserted, error } = await supabaseAdmin
+        .from("reservations")
+        .insert({
+          date: data.date,
+          slot_time: "00:00",
+          study_id: data.study_id,
+          patient_name: data.patient_name,
+          patient_email: data.patient_email,
+          patient_phone: data.patient_phone,
+          notes: data.notes,
+          queue_number: nextQueue,
+        })
+        .select("manage_token")
+        .single();
+      if (error) throw new Error(error.message);
+
+      const baseUrl = getBaseUrl();
+      const manage_url = baseUrl
+        ? `${baseUrl}/turno/${inserted!.manage_token}`
+        : `/turno/${inserted!.manage_token}`;
+      return {
+        ok: true,
+        manage_token: inserted!.manage_token,
+        manage_url,
+        walkin: true,
+        queue_number: nextQueue,
+      };
+    }
+
+    // ----- SLOT-BASED (default) -----
+    if (!data.slot_time) throw new Error("Seleccioná un horario.");
+
+    const validSlots = generateSlots(
+      sched.data.start_time.slice(0, 5),
+      sched.data.end_time.slice(0, 5),
+      sched.data.interval_minutes,
+    );
+    if (!validSlots.includes(data.slot_time)) throw new Error("Horario inválido.");
 
     // Check Google Calendar availability
     const { isSlotBusyOnCalendar, createCalendarEvent, sendGmail, formatReservationEmails } =
@@ -243,7 +311,7 @@ export const createReservation = createServerFn({ method: "POST" })
       console.error("Google integrations failed", e);
     }
 
-    return { ok: true, manage_token: inserted!.manage_token, manage_url };
+    return { ok: true, manage_token: inserted!.manage_token, manage_url, walkin: false, queue_number: null };
   });
 
 
@@ -456,6 +524,7 @@ const studySchema = z.object({
   preparation: z.string().max(1000).default(""),
   active: z.boolean().default(true),
   sort_order: z.number().int().min(0).default(0),
+  enabled_days: z.array(z.number().int().min(0).max(6)).default([3, 5, 6]),
 });
 
 export const adminUpsertStudy = createServerFn({ method: "POST" })
@@ -471,6 +540,7 @@ export const adminUpsertStudy = createServerFn({ method: "POST" })
           preparation: data.preparation,
           active: data.active,
           sort_order: data.sort_order,
+          enabled_days: data.enabled_days,
         })
         .eq("id", data.id);
       if (error) throw new Error(error.message);
@@ -480,11 +550,45 @@ export const adminUpsertStudy = createServerFn({ method: "POST" })
         preparation: data.preparation,
         active: data.active,
         sort_order: data.sort_order,
+        enabled_days: data.enabled_days,
       });
       if (error) throw new Error(error.message);
     }
     return { ok: true };
   });
+
+// ---------- ADMIN: Saturday attention modality ----------
+
+export const adminGetSaturdayMode = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.userId);
+    const { data, error } = await supabaseAdmin
+      .from("app_settings")
+      .select("value")
+      .eq("key", "saturday_mode")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return { mode: (data?.value ?? "slots") === "walkin" ? "walkin" : "slots" };
+  });
+
+export const adminSetSaturdayMode = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z.object({ mode: z.enum(["slots", "walkin"]) }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const { error } = await supabaseAdmin
+      .from("app_settings")
+      .upsert(
+        { key: "saturday_mode", value: data.mode, updated_at: new Date().toISOString() },
+        { onConflict: "key" },
+      );
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
 
 export const adminDeleteStudy = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

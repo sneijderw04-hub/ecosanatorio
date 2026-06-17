@@ -33,7 +33,9 @@ import {
   adminDeleteCancelledReservations,
   adminDeletePatientHistory,
   adminDeleteStudy,
+  adminGetSaturdayMode,
   adminGetWhatsappNumber,
+  adminSetSaturdayMode,
   adminListBlockedDates,
   adminListPatientHistory,
   adminListReservations,
@@ -919,7 +921,14 @@ type StudyRow = {
   preparation: string;
   active: boolean;
   sort_order: number;
+  enabled_days: number[];
 };
+
+const STUDY_DAYS: [number, string][] = [
+  [3, "Miércoles"],
+  [5, "Viernes"],
+  [6, "Sábado"],
+];
 
 function StudiesPanel() {
   const qc = useQueryClient();
@@ -938,6 +947,10 @@ function StudiesPanel() {
           preparation: data.preparation ?? "",
           active: data.active ?? true,
           sort_order: data.sort_order ?? 0,
+          enabled_days:
+            data.enabled_days && data.enabled_days.length > 0
+              ? data.enabled_days
+              : [3, 5, 6],
         },
       }),
     onSuccess: () => {
@@ -962,7 +975,7 @@ function StudiesPanel() {
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-semibold">Tipos de estudio</h2>
         <button
-          onClick={() => setEditing({ name: "", preparation: "", active: true, sort_order: (q.data?.studies.length ?? 0) + 1 })}
+          onClick={() => setEditing({ name: "", preparation: "", active: true, sort_order: (q.data?.studies.length ?? 0) + 1, enabled_days: [3, 5, 6] })}
           className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-sm"
         >
           <Plus className="size-4" /> Nuevo
@@ -985,6 +998,32 @@ function StudiesPanel() {
             rows={2}
             className="w-full bg-white rounded-lg border border-border px-3 py-2 text-sm"
           />
+          <div>
+            <p className="text-xs font-medium text-foreground mb-1.5">Días habilitados</p>
+            <div className="flex flex-wrap gap-3 text-sm">
+              {STUDY_DAYS.map(([day, label]) => {
+                const days = editing.enabled_days ?? [3, 5, 6];
+                const checked = days.includes(day);
+                return (
+                  <label key={day} className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          enabled_days: e.target.checked
+                            ? [...days, day].sort((a, b) => a - b)
+                            : days.filter((x) => x !== day),
+                        })
+                      }
+                    />
+                    {label}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
           <div className="flex items-center gap-4 text-sm">
             <label className="flex items-center gap-2">
               <input
@@ -1038,6 +1077,24 @@ function StudiesPanel() {
                 {s.preparation && (
                   <p className="text-xs text-muted-foreground mt-0.5">{s.preparation}</p>
                 )}
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {STUDY_DAYS.map(([day, label]) => {
+                    const on = (s.enabled_days ?? [3, 5, 6]).includes(day);
+                    return (
+                      <span
+                        key={day}
+                        className={[
+                          "text-[10px] rounded-full px-2 py-0.5",
+                          on
+                            ? "bg-mint/50 text-foreground"
+                            : "bg-muted text-muted-foreground/60 line-through",
+                        ].join(" ")}
+                      >
+                        {label}
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
               <button
                 onClick={() => setEditing(s)}
@@ -1290,42 +1347,121 @@ function SettingsPanel() {
   });
 
   return (
+    <div className="space-y-5">
+      <Card>
+        <h2 className="text-lg font-semibold mb-1">Ajustes</h2>
+        <p className="text-sm text-muted-foreground mb-4">
+          Número de WhatsApp usado para que los pacientes confirmen su turno.
+        </p>
+
+        <label className="block text-sm font-medium mb-2">
+          Número de WhatsApp para confirmaciones
+        </label>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            inputMode="numeric"
+            placeholder="Ej: 5493876566465 (sin +, sin espacios)"
+            value={editing}
+            onChange={(e) => setValue(e.target.value.replace(/[^0-9]/g, ""))}
+            className="flex-1 rounded-xl border border-border bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+          <button
+            type="button"
+            disabled={saveMut.isPending || editing === current || editing.length < 8}
+            onClick={() => saveMut.mutate(editing)}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground px-4 py-2 text-sm font-medium disabled:opacity-50"
+          >
+            <Save className="size-4" />
+            {saveMut.isPending ? "Guardando…" : "Guardar"}
+          </button>
+        </div>
+
+        <p className="text-xs text-muted-foreground mt-3">
+          Formato internacional sin signos. Ejemplo Argentina: <code>54</code> + 9 + código de área + número.
+        </p>
+
+        {!current && (
+          <div className="mt-4 rounded-xl border border-busy/40 bg-busy/10 p-3 text-xs text-busy-foreground">
+            No hay número configurado. El botón de WhatsApp se mantendrá oculto hasta que cargues uno.
+          </div>
+        )}
+      </Card>
+
+      <SaturdayModePanel />
+    </div>
+  );
+}
+
+// ---------- AJUSTES: modalidad de los sábados ----------
+function SaturdayModePanel() {
+  const qc = useQueryClient();
+  const getFn = useServerFn(adminGetSaturdayMode);
+  const setFn = useServerFn(adminSetSaturdayMode);
+  const q = useQuery({ queryKey: ["admin-saturday-mode"], queryFn: () => getFn() });
+  const current = (q.data?.mode ?? "slots") as "slots" | "walkin";
+
+  const saveMut = useMutation({
+    mutationFn: (mode: "slots" | "walkin") => setFn({ data: { mode } }),
+    onSuccess: () => {
+      toast.success("Modalidad de sábados actualizada.");
+      qc.invalidateQueries({ queryKey: ["admin-saturday-mode"] });
+      qc.invalidateQueries({ queryKey: ["public-config"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const options: [("slots" | "walkin"), string, string][] = [
+    ["slots", "Turnos por horario", "Los pacientes eligen un horario disponible (como el resto de los días)."],
+    ["walkin", "Atención por orden de llegada", "Sin elección de horario. Se asigna un número de lugar correlativo al confirmar."],
+  ];
+
+  return (
     <Card>
-      <h2 className="text-lg font-semibold mb-1">Ajustes</h2>
+      <h2 className="text-lg font-semibold mb-1">Modalidad de atención — Sábados</h2>
       <p className="text-sm text-muted-foreground mb-4">
-        Número de WhatsApp usado para que los pacientes confirmen su turno.
+        Definí cómo se reservan los turnos de los sábados.
       </p>
 
-      <label className="block text-sm font-medium mb-2">
-        Número de WhatsApp para confirmaciones
-      </label>
-      <div className="flex flex-col sm:flex-row gap-2">
-        <input
-          type="text"
-          inputMode="numeric"
-          placeholder="Ej: 5493876566465 (sin +, sin espacios)"
-          value={editing}
-          onChange={(e) => setValue(e.target.value.replace(/[^0-9]/g, ""))}
-          className="flex-1 rounded-xl border border-border bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-        />
-        <button
-          type="button"
-          disabled={saveMut.isPending || editing === current || editing.length < 8}
-          onClick={() => saveMut.mutate(editing)}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground px-4 py-2 text-sm font-medium disabled:opacity-50"
-        >
-          <Save className="size-4" />
-          {saveMut.isPending ? "Guardando…" : "Guardar"}
-        </button>
-      </div>
-
-      <p className="text-xs text-muted-foreground mt-3">
-        Formato internacional sin signos. Ejemplo Argentina: <code>54</code> + 9 + código de área + número.
-      </p>
-
-      {!current && (
-        <div className="mt-4 rounded-xl border border-busy/40 bg-busy/10 p-3 text-xs text-busy-foreground">
-          No hay número configurado. El botón de WhatsApp se mantendrá oculto hasta que cargues uno.
+      {q.isLoading ? (
+        <p className="text-sm text-muted-foreground">Cargando…</p>
+      ) : (
+        <div className="space-y-2">
+          {options.map(([mode, label, desc]) => {
+            const selected = current === mode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                disabled={saveMut.isPending || selected}
+                onClick={() => saveMut.mutate(mode)}
+                className={[
+                  "w-full text-left rounded-xl border p-4 transition",
+                  selected
+                    ? "border-primary bg-primary/10"
+                    : "border-border bg-white hover:bg-muted",
+                ].join(" ")}
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className={[
+                      "size-4 rounded-full border-2 grid place-items-center",
+                      selected ? "border-primary" : "border-muted-foreground/40",
+                    ].join(" ")}
+                  >
+                    {selected && <span className="size-2 rounded-full bg-primary" />}
+                  </span>
+                  <p className="font-medium text-sm">{label}</p>
+                  {selected && (
+                    <span className="ml-auto text-[10px] uppercase rounded-full bg-primary/20 text-primary-foreground px-2 py-0.5">
+                      Activo
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1 ml-6">{desc}</p>
+              </button>
+            );
+          })}
         </div>
       )}
     </Card>

@@ -303,6 +303,19 @@ function Index() {
     [slotsQ.data],
   );
 
+  const isWalkin = !!slotsQ.data?.walkin && dateValid;
+
+  // Studies enabled for the selected day. Before a date is picked, show all.
+  const availableStudies = useMemo(() => {
+    const studies = configQ.data?.studies ?? [];
+    if (weekday === undefined || !date) return studies;
+    return studies.filter((s) => (s.enabled_days ?? [3, 5, 6]).includes(weekday));
+  }, [configQ.data, weekday, date]);
+
+  // If the selected study is not available for the chosen day, clear it.
+  const studyAvailableForDay =
+    !studyId || availableStudies.some((s) => s.id === studyId);
+
   const selectedStudy = configQ.data?.studies.find((s) => s.id === studyId);
 
   const reserveMut = useMutation({
@@ -310,7 +323,7 @@ function Index() {
       createReservationFn({
         data: {
           date,
-          slot_time: selectedSlot!,
+          slot_time: isWalkin ? undefined : selectedSlot!,
           study_id: studyId,
           patient_name: name,
           patient_email: email,
@@ -318,15 +331,18 @@ function Index() {
           notes,
         },
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      const queue = (res as { queue_number?: number | null })?.queue_number ?? null;
       toast.success("¡Turno reservado!", {
-        description: `${date} a las ${selectedSlot}${email.trim() ? " — te enviamos la confirmación por email." : ""}.`,
+        description: queue
+          ? `${date} — Lugar N°${queue} (por orden de llegada).`
+          : `${date} a las ${selectedSlot}${email.trim() ? " — te enviamos la confirmación por email." : ""}.`,
       });
       setConfirmedData({
         name,
         studyName: selectedStudy?.name ?? "",
         date,
-        slot: selectedSlot!,
+        slot: queue ? `Lugar N°${queue}` : selectedSlot!,
         phone: phone || undefined,
         preparation: selectedStudy?.preparation || undefined,
         notes: notes || undefined,
@@ -342,9 +358,11 @@ function Index() {
   const canSubmit =
     !!name.trim() &&
     !!studyId &&
+    studyAvailableForDay &&
     dateValid &&
-    !!selectedSlot &&
+    (isWalkin || !!selectedSlot) &&
     !reserveMut.isPending;
+
 
   const scrollToForm = () => {
     document.getElementById("reservar")?.scrollIntoView({ behavior: "smooth" });
@@ -719,7 +737,7 @@ function Index() {
               </legend>
               <div className="mt-2 mb-4">
                 <BodySelector
-                  studies={configQ.data?.studies ?? []}
+                  studies={availableStudies}
                   selectedStudyId={studyId}
                   onSelectStudy={setStudyId}
                 />
@@ -732,11 +750,17 @@ function Index() {
                     className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
                   >
                     <option value="">Seleccioná un estudio…</option>
-                    {configQ.data?.studies.map((s) => (
+                    {availableStudies.map((s) => (
                       <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
                   </select>
                 </Field>
+                {date && !studyAvailableForDay && (
+                  <p className="mt-2 text-xs text-busy-foreground">
+                    El estudio seleccionado no está habilitado ese día. Elegí otro estudio u otra fecha.
+                  </p>
+                )}
+
                 {selectedStudy?.preparation && (
                   <div className="mt-3 flex gap-2 rounded-xl bg-sky/30 p-3 text-sm text-foreground">
                     <Info className="size-4 mt-0.5 shrink-0" />
@@ -795,9 +819,22 @@ function Index() {
               </div>
 
               <div className="mt-5">
-                <p className="text-sm font-medium text-foreground mb-3">Horarios disponibles</p>
+                <p className="text-sm font-medium text-foreground mb-3">
+                  {isWalkin ? "Modalidad de atención" : "Horarios disponibles"}
+                </p>
                 {!dateValid ? (
                   <p className="text-sm text-muted-foreground">Elegí una fecha válida para ver los horarios.</p>
+                ) : isWalkin ? (
+                  <div className="rounded-xl bg-sky/30 p-4 flex gap-2 text-sm text-foreground">
+                    <Info className="size-4 mt-0.5 shrink-0" />
+                    <div>
+                      <p className="font-medium">Atención por orden de llegada</p>
+                      <p className="text-muted-foreground">
+                        Este día no se elige horario. Al confirmar, se te asignará un
+                        número de lugar (Lugar N°1, N°2, …) según el orden de la reserva.
+                      </p>
+                    </div>
+                  </div>
                 ) : slotsQ.isLoading ? (
                   <p className="text-sm text-muted-foreground">Cargando horarios…</p>
                 ) : (slotsQ.data?.slots ?? []).length === 0 ? (
@@ -828,12 +865,15 @@ function Index() {
                     })}
                   </div>
                 )}
-                <div className="mt-4 flex flex-wrap gap-4 text-xs text-muted-foreground">
-                  <Legend swatch="bg-mint/40 border border-mint" label="Disponible" />
-                  <Legend swatch="bg-sky/60 border border-sky" label="Seleccionado" />
-                  <Legend swatch="bg-busy/30" label="Ocupado" />
-                </div>
+                {!isWalkin && (
+                  <div className="mt-4 flex flex-wrap gap-4 text-xs text-muted-foreground">
+                    <Legend swatch="bg-mint/40 border border-mint" label="Disponible" />
+                    <Legend swatch="bg-sky/60 border border-sky" label="Seleccionado" />
+                    <Legend swatch="bg-busy/30" label="Ocupado" />
+                  </div>
+                )}
               </div>
+
             </fieldset>
 
             <button

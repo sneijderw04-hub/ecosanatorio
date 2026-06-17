@@ -112,6 +112,7 @@ export type Database = {
           patient_email: string
           patient_name: string
           patient_phone: string
+          queue_number: number | null
           slot_time: string
           status: string
           study_id: string | null
@@ -127,6 +128,7 @@ export type Database = {
           patient_email: string
           patient_name: string
           patient_phone?: string
+          queue_number?: number | null
           slot_time: string
           status?: string
           study_id?: string | null
@@ -142,6 +144,7 @@ export type Database = {
           patient_email?: string
           patient_name?: string
           patient_phone?: string
+          queue_number?: number | null
           slot_time?: string
           status?: string
           study_id?: string | null
@@ -160,6 +163,7 @@ export type Database = {
         Row: {
           active: boolean
           created_at: string
+          enabled_days: number[]
           id: string
           name: string
           preparation: string
@@ -168,6 +172,7 @@ export type Database = {
         Insert: {
           active?: boolean
           created_at?: string
+          enabled_days?: number[]
           id?: string
           name: string
           preparation?: string
@@ -176,6 +181,7 @@ export type Database = {
         Update: {
           active?: boolean
           created_at?: string
+          enabled_days?: number[]
           id?: string
           name?: string
           preparation?: string
