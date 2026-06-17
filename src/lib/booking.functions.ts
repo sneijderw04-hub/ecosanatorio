@@ -524,6 +524,7 @@ const studySchema = z.object({
   preparation: z.string().max(1000).default(""),
   active: z.boolean().default(true),
   sort_order: z.number().int().min(0).default(0),
+  enabled_days: z.array(z.number().int().min(0).max(6)).default([3, 5, 6]),
 });
 
 export const adminUpsertStudy = createServerFn({ method: "POST" })
@@ -539,6 +540,7 @@ export const adminUpsertStudy = createServerFn({ method: "POST" })
           preparation: data.preparation,
           active: data.active,
           sort_order: data.sort_order,
+          enabled_days: data.enabled_days,
         })
         .eq("id", data.id);
       if (error) throw new Error(error.message);
@@ -548,11 +550,45 @@ export const adminUpsertStudy = createServerFn({ method: "POST" })
         preparation: data.preparation,
         active: data.active,
         sort_order: data.sort_order,
+        enabled_days: data.enabled_days,
       });
       if (error) throw new Error(error.message);
     }
     return { ok: true };
   });
+
+// ---------- ADMIN: Saturday attention modality ----------
+
+export const adminGetSaturdayMode = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.userId);
+    const { data, error } = await supabaseAdmin
+      .from("app_settings")
+      .select("value")
+      .eq("key", "saturday_mode")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return { mode: (data?.value ?? "slots") === "walkin" ? "walkin" : "slots" };
+  });
+
+export const adminSetSaturdayMode = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z.object({ mode: z.enum(["slots", "walkin"]) }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const { error } = await supabaseAdmin
+      .from("app_settings")
+      .upsert(
+        { key: "saturday_mode", value: data.mode, updated_at: new Date().toISOString() },
+        { onConflict: "key" },
+      );
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
 
 export const adminDeleteStudy = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
