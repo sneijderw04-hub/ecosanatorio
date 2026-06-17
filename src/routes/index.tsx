@@ -819,9 +819,22 @@ function Index() {
               </div>
 
               <div className="mt-5">
-                <p className="text-sm font-medium text-foreground mb-3">Horarios disponibles</p>
+                <p className="text-sm font-medium text-foreground mb-3">
+                  {isWalkin ? "Modalidad de atención" : "Horarios disponibles"}
+                </p>
                 {!dateValid ? (
                   <p className="text-sm text-muted-foreground">Elegí una fecha válida para ver los horarios.</p>
+                ) : isWalkin ? (
+                  <div className="rounded-xl bg-sky/30 p-4 flex gap-2 text-sm text-foreground">
+                    <Info className="size-4 mt-0.5 shrink-0" />
+                    <div>
+                      <p className="font-medium">Atención por orden de llegada</p>
+                      <p className="text-muted-foreground">
+                        Este día no se elige horario. Al confirmar, se te asignará un
+                        número de lugar (Lugar N°1, N°2, …) según el orden de la reserva.
+                      </p>
+                    </div>
+                  </div>
                 ) : slotsQ.isLoading ? (
                   <p className="text-sm text-muted-foreground">Cargando horarios…</p>
                 ) : (slotsQ.data?.slots ?? []).length === 0 ? (
@@ -852,12 +865,15 @@ function Index() {
                     })}
                   </div>
                 )}
-                <div className="mt-4 flex flex-wrap gap-4 text-xs text-muted-foreground">
-                  <Legend swatch="bg-mint/40 border border-mint" label="Disponible" />
-                  <Legend swatch="bg-sky/60 border border-sky" label="Seleccionado" />
-                  <Legend swatch="bg-busy/30" label="Ocupado" />
-                </div>
+                {!isWalkin && (
+                  <div className="mt-4 flex flex-wrap gap-4 text-xs text-muted-foreground">
+                    <Legend swatch="bg-mint/40 border border-mint" label="Disponible" />
+                    <Legend swatch="bg-sky/60 border border-sky" label="Seleccionado" />
+                    <Legend swatch="bg-busy/30" label="Ocupado" />
+                  </div>
+                )}
               </div>
+
             </fieldset>
 
             <button
