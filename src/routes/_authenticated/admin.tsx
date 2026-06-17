@@ -1467,4 +1467,3 @@ function SaturdayModePanel() {
     </Card>
   );
 }
-}
