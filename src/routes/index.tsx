@@ -737,7 +737,7 @@ function Index() {
               </legend>
               <div className="mt-2 mb-4">
                 <BodySelector
-                  studies={configQ.data?.studies ?? []}
+                  studies={availableStudies}
                   selectedStudyId={studyId}
                   onSelectStudy={setStudyId}
                 />
@@ -750,11 +750,17 @@ function Index() {
                     className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
                   >
                     <option value="">Seleccioná un estudio…</option>
-                    {configQ.data?.studies.map((s) => (
+                    {availableStudies.map((s) => (
                       <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
                   </select>
                 </Field>
+                {date && !studyAvailableForDay && (
+                  <p className="mt-2 text-xs text-busy-foreground">
+                    El estudio seleccionado no está habilitado ese día. Elegí otro estudio u otra fecha.
+                  </p>
+                )}
+
                 {selectedStudy?.preparation && (
                   <div className="mt-3 flex gap-2 rounded-xl bg-sky/30 p-3 text-sm text-foreground">
                     <Info className="size-4 mt-0.5 shrink-0" />
