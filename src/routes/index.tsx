@@ -303,6 +303,19 @@ function Index() {
     [slotsQ.data],
   );
 
+  const isWalkin = !!slotsQ.data?.walkin && dateValid;
+
+  // Studies enabled for the selected day. Before a date is picked, show all.
+  const availableStudies = useMemo(() => {
+    const studies = configQ.data?.studies ?? [];
+    if (weekday === undefined || !date) return studies;
+    return studies.filter((s) => (s.enabled_days ?? [3, 5, 6]).includes(weekday));
+  }, [configQ.data, weekday, date]);
+
+  // If the selected study is not available for the chosen day, clear it.
+  const studyAvailableForDay =
+    !studyId || availableStudies.some((s) => s.id === studyId);
+
   const selectedStudy = configQ.data?.studies.find((s) => s.id === studyId);
 
   const reserveMut = useMutation({
@@ -310,7 +323,7 @@ function Index() {
       createReservationFn({
         data: {
           date,
-          slot_time: selectedSlot!,
+          slot_time: isWalkin ? undefined : selectedSlot!,
           study_id: studyId,
           patient_name: name,
           patient_email: email,
@@ -318,15 +331,18 @@ function Index() {
           notes,
         },
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      const queue = (res as { queue_number?: number | null })?.queue_number ?? null;
       toast.success("¡Turno reservado!", {
-        description: `${date} a las ${selectedSlot}${email.trim() ? " — te enviamos la confirmación por email." : ""}.`,
+        description: queue
+          ? `${date} — Lugar N°${queue} (por orden de llegada).`
+          : `${date} a las ${selectedSlot}${email.trim() ? " — te enviamos la confirmación por email." : ""}.`,
       });
       setConfirmedData({
         name,
         studyName: selectedStudy?.name ?? "",
         date,
-        slot: selectedSlot!,
+        slot: queue ? `Lugar N°${queue}` : selectedSlot!,
         phone: phone || undefined,
         preparation: selectedStudy?.preparation || undefined,
         notes: notes || undefined,
@@ -342,9 +358,11 @@ function Index() {
   const canSubmit =
     !!name.trim() &&
     !!studyId &&
+    studyAvailableForDay &&
     dateValid &&
-    !!selectedSlot &&
+    (isWalkin || !!selectedSlot) &&
     !reserveMut.isPending;
+
 
   const scrollToForm = () => {
     document.getElementById("reservar")?.scrollIntoView({ behavior: "smooth" });
