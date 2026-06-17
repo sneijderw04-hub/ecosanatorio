@@ -921,7 +921,14 @@ type StudyRow = {
   preparation: string;
   active: boolean;
   sort_order: number;
+  enabled_days: number[];
 };
+
+const STUDY_DAYS: [number, string][] = [
+  [3, "Miércoles"],
+  [5, "Viernes"],
+  [6, "Sábado"],
+];
 
 function StudiesPanel() {
   const qc = useQueryClient();
