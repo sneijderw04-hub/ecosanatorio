@@ -998,6 +998,32 @@ function StudiesPanel() {
             rows={2}
             className="w-full bg-white rounded-lg border border-border px-3 py-2 text-sm"
           />
+          <div>
+            <p className="text-xs font-medium text-foreground mb-1.5">Días habilitados</p>
+            <div className="flex flex-wrap gap-3 text-sm">
+              {STUDY_DAYS.map(([day, label]) => {
+                const days = editing.enabled_days ?? [3, 5, 6];
+                const checked = days.includes(day);
+                return (
+                  <label key={day} className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          enabled_days: e.target.checked
+                            ? [...days, day].sort((a, b) => a - b)
+                            : days.filter((x) => x !== day),
+                        })
+                      }
+                    />
+                    {label}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
           <div className="flex items-center gap-4 text-sm">
             <label className="flex items-center gap-2">
               <input
