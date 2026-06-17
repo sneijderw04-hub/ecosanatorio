@@ -134,7 +134,7 @@ export const getDaySlots = createServerFn({ method: "POST" })
 
 const reservationSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  slot_time: z.string().regex(/^\d{2}:\d{2}$/),
+  slot_time: z.string().regex(/^\d{2}:\d{2}$/).optional(),
   study_id: z.string().uuid(),
   patient_name: z.string().trim().min(2).max(120),
   patient_email: z.string().trim().max(200).default(""),
@@ -148,16 +148,19 @@ export const createReservation = createServerFn({ method: "POST" })
     const [y, m, d] = data.date.split("-").map(Number);
     const weekday = new Date(y, m - 1, d).getDay();
 
-    // Validate study active
+    // Validate study active + enabled for this weekday
     const study = await supabaseAdmin
       .from("study_types")
-      .select("id, name, active")
+      .select("id, name, active, enabled_days")
       .eq("id", data.study_id)
       .maybeSingle();
     if (study.error) throw new Error(study.error.message);
     if (!study.data || !study.data.active) throw new Error("Estudio no disponible.");
+    const enabledDays = study.data.enabled_days ?? [3, 5, 6];
+    if (!enabledDays.includes(weekday))
+      throw new Error("Este estudio no está habilitado para el día seleccionado.");
 
-    // Validate weekday + slot
+    // Validate weekday
     const sched = await supabaseAdmin
       .from("weekly_schedule")
       .select("start_time, end_time, interval_minutes, active")
@@ -165,13 +168,6 @@ export const createReservation = createServerFn({ method: "POST" })
       .maybeSingle();
     if (sched.error) throw new Error(sched.error.message);
     if (!sched.data || !sched.data.active) throw new Error("No atendemos ese día.");
-
-    const validSlots = generateSlots(
-      sched.data.start_time.slice(0, 5),
-      sched.data.end_time.slice(0, 5),
-      sched.data.interval_minutes,
-    );
-    if (!validSlots.includes(data.slot_time)) throw new Error("Horario inválido.");
 
     // Check blocked
     const blocked = await supabaseAdmin
@@ -181,6 +177,66 @@ export const createReservation = createServerFn({ method: "POST" })
       .maybeSingle();
     if (blocked.error) throw new Error(blocked.error.message);
     if (blocked.data) throw new Error("Esa fecha no está disponible.");
+
+    // Saturday attention modality
+    const satRes = await supabaseAdmin
+      .from("app_settings")
+      .select("value")
+      .eq("key", "saturday_mode")
+      .maybeSingle();
+    const walkin = weekday === 6 && (satRes.data?.value ?? "slots") === "walkin";
+
+    // ----- WALK-IN (order of arrival): assign correlative queue number -----
+    if (walkin) {
+      const { data: existing, error: cntErr } = await supabaseAdmin
+        .from("reservations")
+        .select("queue_number")
+        .eq("date", data.date)
+        .neq("status", "cancelled")
+        .not("queue_number", "is", null)
+        .order("queue_number", { ascending: false })
+        .limit(1);
+      if (cntErr) throw new Error(cntErr.message);
+      const nextQueue = ((existing?.[0]?.queue_number as number | null) ?? 0) + 1;
+
+      const { data: inserted, error } = await supabaseAdmin
+        .from("reservations")
+        .insert({
+          date: data.date,
+          slot_time: "00:00",
+          study_id: data.study_id,
+          patient_name: data.patient_name,
+          patient_email: data.patient_email,
+          patient_phone: data.patient_phone,
+          notes: data.notes,
+          queue_number: nextQueue,
+        })
+        .select("manage_token")
+        .single();
+      if (error) throw new Error(error.message);
+
+      const baseUrl = getBaseUrl();
+      const manage_url = baseUrl
+        ? `${baseUrl}/turno/${inserted!.manage_token}`
+        : `/turno/${inserted!.manage_token}`;
+      return {
+        ok: true,
+        manage_token: inserted!.manage_token,
+        manage_url,
+        walkin: true,
+        queue_number: nextQueue,
+      };
+    }
+
+    // ----- SLOT-BASED (default) -----
+    if (!data.slot_time) throw new Error("Seleccioná un horario.");
+
+    const validSlots = generateSlots(
+      sched.data.start_time.slice(0, 5),
+      sched.data.end_time.slice(0, 5),
+      sched.data.interval_minutes,
+    );
+    if (!validSlots.includes(data.slot_time)) throw new Error("Horario inválido.");
 
     // Check Google Calendar availability
     const { isSlotBusyOnCalendar, createCalendarEvent, sendGmail, formatReservationEmails } =
@@ -255,7 +311,7 @@ export const createReservation = createServerFn({ method: "POST" })
       console.error("Google integrations failed", e);
     }
 
-    return { ok: true, manage_token: inserted!.manage_token, manage_url };
+    return { ok: true, manage_token: inserted!.manage_token, manage_url, walkin: false, queue_number: null };
   });
 
 
