@@ -975,7 +975,7 @@ function StudiesPanel() {
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-semibold">Tipos de estudio</h2>
         <button
-          onClick={() => setEditing({ name: "", preparation: "", active: true, sort_order: (q.data?.studies.length ?? 0) + 1 })}
+          onClick={() => setEditing({ name: "", preparation: "", active: true, sort_order: (q.data?.studies.length ?? 0) + 1, enabled_days: [3, 5, 6] })}
           className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-sm"
         >
           <Plus className="size-4" /> Nuevo
