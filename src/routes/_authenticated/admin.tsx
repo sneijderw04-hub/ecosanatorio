@@ -1077,6 +1077,24 @@ function StudiesPanel() {
                 {s.preparation && (
                   <p className="text-xs text-muted-foreground mt-0.5">{s.preparation}</p>
                 )}
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {STUDY_DAYS.map(([day, label]) => {
+                    const on = (s.enabled_days ?? [3, 5, 6]).includes(day);
+                    return (
+                      <span
+                        key={day}
+                        className={[
+                          "text-[10px] rounded-full px-2 py-0.5",
+                          on
+                            ? "bg-mint/50 text-foreground"
+                            : "bg-muted text-muted-foreground/60 line-through",
+                        ].join(" ")}
+                      >
+                        {label}
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
               <button
                 onClick={() => setEditing(s)}
