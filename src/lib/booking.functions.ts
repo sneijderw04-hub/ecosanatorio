@@ -936,3 +936,39 @@ export const adminDeletePatientHistory = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true };
   });
+
+// ---------- ADMIN: Informes ecográficos ----------
+
+// Guarda un informe generado en el historial del paciente.
+export const adminSaveReport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        patient_phone: z.string().trim().max(40).default(""),
+        patient_name: z.string().trim().max(160).default(""),
+        study_name: z.string().trim().min(1).max(160),
+        study_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        diagnosis: z.string().trim().max(4000).default(""),
+        report_text: z.string().trim().min(1).max(20000),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const digits = normalizePhone(data.patient_phone);
+    if (digits.length < 3) {
+      throw new Error("Se necesita el teléfono del paciente para guardar el informe en su historial.");
+    }
+    const { error } = await supabaseAdmin.from("patient_history").insert({
+      patient_phone: digits,
+      patient_name: data.patient_name,
+      study_id: null,
+      study_name: data.study_name,
+      study_date: data.study_date,
+      diagnosis: data.diagnosis,
+      observations: data.report_text,
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
