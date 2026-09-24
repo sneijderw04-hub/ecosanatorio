@@ -50,6 +50,7 @@ import {
   adminUpsertStudy,
   adminWhoAmI,
 } from "@/lib/booking.functions";
+import { ReportBuilder } from "@/components/ReportBuilder";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   component: AdminPage,
@@ -148,6 +149,7 @@ function AdminPage() {
         </div>
 
         {tab === "reservas" && <ReservationsPanel />}
+        {tab === "informes" && <ReportBuilder />}
         {tab === "pacientes" && <PatientsPanel />}
         {tab === "estudios" && <StudiesPanel />}
         {tab === "horarios" && <SchedulePanel />}
