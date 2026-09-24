@@ -37,7 +37,6 @@ export function ReportBuilder() {
   const [values, setValues] = useState<Record<string, string>>(() =>
     defaultValues(templateById(REPORT_TEMPLATES[0].id)),
   );
-  const [conclusion, setConclusion] = useState(REPORT_TEMPLATES[0].conclusionDef);
 
   const [name, setName] = useState("");
   const [dni, setDni] = useState("");
@@ -63,18 +62,16 @@ export function ReportBuilder() {
     const t = templateById(id);
     setTemplateId(id);
     setValues(defaultValues(t));
-    setConclusion(t.conclusionDef);
   };
 
   const resetPresets = () => {
     setValues(defaultValues(template));
-    setConclusion(template.conclusionDef);
     toast.success("Textos restablecidos al preset normal.");
   };
 
   const set = (key: string, v: string) => setValues((prev) => ({ ...prev, [key]: v }));
 
-  const reportText = buildReportText(template, values, conclusion);
+  const reportText = buildReportText(template, values);
 
   const print = () => {
     const sections = buildSections(template, values);

@@ -309,16 +309,14 @@ export function buildSections(
   return out;
 }
 
+// El informe impreso no incluye conclusión: la deja el médico que lo interpreta.
 export function buildReportText(
   t: ReportTemplate,
   values: Record<string, string>,
-  conclusion: string,
 ): string {
-  const body = buildSections(t, values)
+  return buildSections(t, values)
     .map((s) => `${s.title}\n${s.lines.join(" ")}`)
     .join("\n\n");
-  const concl = conclusion.trim() ? `\n\nCONCLUSIÓN\n${conclusion.trim()}` : "";
-  return `${body}${concl}`;
 }
 
 export function ageFromBirthDate(iso: string): string {
