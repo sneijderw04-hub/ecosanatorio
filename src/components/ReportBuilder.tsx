@@ -78,7 +78,7 @@ export function ReportBuilder() {
 
   const print = () => {
     const sections = buildSections(template, values);
-    const rows: string[] = [
+    const rows: string = ([
       ["Paciente", name || "—"],
       ["DNI", dni || "—"],
       ["Fecha de nacimiento", birth ? formatDate(birth) : "—"],
@@ -87,7 +87,7 @@ export function ReportBuilder() {
       ["Obra social", insurance || "—"],
       ["Médico solicitante", doctor || "—"],
       ["Fecha del estudio", formatDate(studyDate)],
-    ]
+    ] as [string, string][])
       .map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`)
       .join("");
 
@@ -98,9 +98,6 @@ export function ReportBuilder() {
       )
       .join("");
 
-    const concl = conclusion.trim()
-      ? `<section class="concl"><h3>CONCLUSIÓN</h3><p>${esc(conclusion.trim())}</p></section>`
-      : "";
 
     const html = `<!doctype html><html lang="es"><head><meta charset="utf-8" />
 <title>Informe ecográfico — ${esc(name || "Paciente")}</title>
