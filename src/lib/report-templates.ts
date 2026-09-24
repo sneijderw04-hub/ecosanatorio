@@ -53,7 +53,6 @@ const kidneyFields = (side: "derecho" | "izquierdo"): ReportField[] => [
     line: mm("Longitud"),
   },
   { key: "transv", label: "Diámetro transverso", kind: "num", unit: "mm", line: mm("Diámetro transverso") },
-  { key: "ap", label: "Diámetro anteroposterior", kind: "num", unit: "mm", line: mm("Diámetro anteroposterior") },
   {
     key: "parenquima",
     label: "Espesor parenquimatoso",
