@@ -115,19 +115,17 @@ export function ReportBuilder() {
   section { margin-bottom: 11px; page-break-inside: avoid; }
   section h3 { font-size: 12.5px; margin: 0 0 2px; letter-spacing: .4px; }
   section p { margin: 0; text-align: justify; }
-  .concl { margin-top: 16px; padding-top: 10px; border-top: 1px solid #cfe8e1; }
-  footer { margin-top: 42px; text-align: right; font-size: 12px; }
+  footer { margin-top: 40px; text-align: right; font-size: 12px; }
   footer .line { display: inline-block; border-top: 1px solid #14201c; padding-top: 4px; min-width: 210px; text-align: center; }
 </style></head><body>
 <header>
   <h1>Sanatorio Del Rosario</h1>
-  <p>Sala de Ecografía · Alderete Agustín</p>
+  <p>Sala de Ecografía</p>
 </header>
 <h2>${esc(template.name)}</h2>
 <table>${rows}</table>
 ${body}
-${concl}
-<footer><div class="line">Alderete Agustín<br />Sala de Ecografía</div></footer>
+<footer><div class="line">Cordialmente,<br />Sala de Ecografía<br />Sanatorio Del Rosario</div></footer>
 <script>window.onload = function () { window.print(); };</script>
 </body></html>`;
 
