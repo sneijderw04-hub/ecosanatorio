@@ -53,7 +53,6 @@ const kidneyFields = (side: "derecho" | "izquierdo"): ReportField[] => [
     line: mm("Longitud"),
   },
   { key: "transv", label: "Diámetro transverso", kind: "num", unit: "mm", line: mm("Diámetro transverso") },
-  { key: "ap", label: "Diámetro anteroposterior", kind: "num", unit: "mm", line: mm("Diámetro anteroposterior") },
   {
     key: "parenquima",
     label: "Espesor parenquimatoso",
@@ -190,15 +189,6 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
           },
           { key: "rd", label: "Riñón derecho (longitud)", kind: "num", unit: "mm", line: mm("Riñón derecho") },
           { key: "ri", label: "Riñón izquierdo (longitud)", kind: "num", unit: "mm", line: mm("Riñón izquierdo") },
-        ],
-      },
-      {
-        key: "aorta",
-        title: "AORTA Y RETROPERITONEO",
-        hint: "Aorta abdominal normal ≤ 25 mm; > 30 mm → aneurisma.",
-        fields: [
-          { key: "desc", label: "Descripción", kind: "area", def: "Aorta abdominal de calibre conservado. No se observan adenomegalias retroperitoneales." },
-          { key: "aorta", label: "Calibre aórtico", kind: "num", unit: "mm", line: mm("Calibre aórtico") },
         ],
       },
       {
