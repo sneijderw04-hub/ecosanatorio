@@ -62,7 +62,7 @@ export const Route = createFileRoute("/_authenticated/admin")({
 });
 
 const DAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
-type Tab = "reservas" | "pacientes" | "estudios" | "horarios" | "bloqueadas" | "ajustes";
+type Tab = "reservas" | "informes" | "pacientes" | "estudios" | "horarios" | "bloqueadas" | "ajustes";
 
 function AdminPage() {
   const navigate = useNavigate();
@@ -125,6 +125,7 @@ function AdminPage() {
         <div className="flex flex-wrap gap-2 mb-6">
           {([
             ["reservas", "Reservas"],
+            ["informes", "Informes"],
             ["pacientes", "Pacientes"],
             ["estudios", "Estudios"],
             ["horarios", "Horarios"],
