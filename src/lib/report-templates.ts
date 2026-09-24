@@ -122,8 +122,6 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
             def: "De forma conservada, tamaño conservado. Ecoestructura conservada. Ecogenicidad conservada (sin signos de infiltración grasa). Vasculatura portal y suprahepática de aspecto normal. No se observan imágenes nodulares.",
             hint: "Si hay esteatosis, reemplazar por: «Ecogenicidad difusamente aumentada con atenuación posterior del haz, compatible con infiltración grasa difusa (esteatosis grado …)».",
           },
-          { key: "lobulo", label: "Lóbulo derecho (longitud)", kind: "num", unit: "mm", line: mm("Lóbulo derecho") },
-          { key: "porta", label: "Vena porta", kind: "num", unit: "mm", hint: "Normal ≤ 13 mm.", line: mm("Vena porta") },
         ],
       },
       {
@@ -144,9 +142,16 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
             key: "desc",
             label: "Descripción",
             kind: "area",
-            def: "Paredes finas. Contenido líquido homogéneo, sin imágenes litiásicas en su interior.",
+            def: "Paredes finas. Contenido líquido.",
           },
-          { key: "pared", label: "Espesor de pared", kind: "num", unit: "mm", line: mm("Espesor parietal") },
+          {
+            key: "ap",
+            label: "Diámetro anteroposterior (opcional)",
+            kind: "num",
+            unit: "mm",
+            hint: "Cargar solo si se requiere. Normal ≤ 40 mm en sentido AP.",
+            line: mm("Diámetro anteroposterior"),
+          },
         ],
       },
       {
@@ -304,16 +309,14 @@ export function buildSections(
   return out;
 }
 
+// El informe impreso no incluye conclusión: la deja el médico que lo interpreta.
 export function buildReportText(
   t: ReportTemplate,
   values: Record<string, string>,
-  conclusion: string,
 ): string {
-  const body = buildSections(t, values)
+  return buildSections(t, values)
     .map((s) => `${s.title}\n${s.lines.join(" ")}`)
     .join("\n\n");
-  const concl = conclusion.trim() ? `\n\nCONCLUSIÓN\n${conclusion.trim()}` : "";
-  return `${body}${concl}`;
 }
 
 export function ageFromBirthDate(iso: string): string {

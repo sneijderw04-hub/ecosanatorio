@@ -37,7 +37,6 @@ export function ReportBuilder() {
   const [values, setValues] = useState<Record<string, string>>(() =>
     defaultValues(templateById(REPORT_TEMPLATES[0].id)),
   );
-  const [conclusion, setConclusion] = useState(REPORT_TEMPLATES[0].conclusionDef);
 
   const [name, setName] = useState("");
   const [dni, setDni] = useState("");
@@ -63,22 +62,20 @@ export function ReportBuilder() {
     const t = templateById(id);
     setTemplateId(id);
     setValues(defaultValues(t));
-    setConclusion(t.conclusionDef);
   };
 
   const resetPresets = () => {
     setValues(defaultValues(template));
-    setConclusion(template.conclusionDef);
     toast.success("Textos restablecidos al preset normal.");
   };
 
   const set = (key: string, v: string) => setValues((prev) => ({ ...prev, [key]: v }));
 
-  const reportText = buildReportText(template, values, conclusion);
+  const reportText = buildReportText(template, values);
 
   const print = () => {
     const sections = buildSections(template, values);
-    const rows: string[] = [
+    const rows: string = ([
       ["Paciente", name || "—"],
       ["DNI", dni || "—"],
       ["Fecha de nacimiento", birth ? formatDate(birth) : "—"],
@@ -87,7 +84,7 @@ export function ReportBuilder() {
       ["Obra social", insurance || "—"],
       ["Médico solicitante", doctor || "—"],
       ["Fecha del estudio", formatDate(studyDate)],
-    ]
+    ] as [string, string][])
       .map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`)
       .join("");
 
@@ -98,9 +95,6 @@ export function ReportBuilder() {
       )
       .join("");
 
-    const concl = conclusion.trim()
-      ? `<section class="concl"><h3>CONCLUSIÓN</h3><p>${esc(conclusion.trim())}</p></section>`
-      : "";
 
     const html = `<!doctype html><html lang="es"><head><meta charset="utf-8" />
 <title>Informe ecográfico — ${esc(name || "Paciente")}</title>
@@ -118,19 +112,17 @@ export function ReportBuilder() {
   section { margin-bottom: 11px; page-break-inside: avoid; }
   section h3 { font-size: 12.5px; margin: 0 0 2px; letter-spacing: .4px; }
   section p { margin: 0; text-align: justify; }
-  .concl { margin-top: 16px; padding-top: 10px; border-top: 1px solid #cfe8e1; }
-  footer { margin-top: 42px; text-align: right; font-size: 12px; }
+  footer { margin-top: 40px; text-align: right; font-size: 12px; }
   footer .line { display: inline-block; border-top: 1px solid #14201c; padding-top: 4px; min-width: 210px; text-align: center; }
 </style></head><body>
 <header>
   <h1>Sanatorio Del Rosario</h1>
-  <p>Sala de Ecografía · Alderete Agustín</p>
+  <p>Sala de Ecografía</p>
 </header>
 <h2>${esc(template.name)}</h2>
 <table>${rows}</table>
 ${body}
-${concl}
-<footer><div class="line">Alderete Agustín<br />Sala de Ecografía</div></footer>
+<footer><div class="line">Cordialmente,<br />Sala de Ecografía<br />Sanatorio Del Rosario</div></footer>
 <script>window.onload = function () { window.print(); };</script>
 </body></html>`;
 
@@ -152,7 +144,7 @@ ${concl}
           patient_name: name,
           study_name: template.name,
           study_date: studyDate,
-          diagnosis: conclusion.trim(),
+          diagnosis: "",
           report_text: reportText,
         },
       }),
@@ -355,15 +347,6 @@ ${concl}
           </div>
         ))}
 
-        <div className="rounded-3xl border border-border bg-white p-5 shadow-soft">
-          <h3 className="text-sm font-semibold tracking-wide">CONCLUSIÓN</h3>
-          <textarea
-            rows={3}
-            value={conclusion}
-            onChange={(e) => setConclusion(e.target.value)}
-            className={`${inputCls} mt-2 resize-y`}
-          />
-        </div>
       </div>
 
       {/* Acciones + vista previa */}
