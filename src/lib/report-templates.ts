@@ -192,15 +192,6 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
         ],
       },
       {
-        key: "aorta",
-        title: "AORTA Y RETROPERITONEO",
-        hint: "Aorta abdominal normal ≤ 25 mm; > 30 mm → aneurisma.",
-        fields: [
-          { key: "desc", label: "Descripción", kind: "area", def: "Aorta abdominal de calibre conservado. No se observan adenomegalias retroperitoneales." },
-          { key: "aorta", label: "Calibre aórtico", kind: "num", unit: "mm", line: mm("Calibre aórtico") },
-        ],
-      },
-      {
         key: "libre",
         title: "OTROS HALLAZGOS",
         fields: [
