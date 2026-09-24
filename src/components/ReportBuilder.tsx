@@ -144,7 +144,7 @@ ${body}
           patient_name: name,
           study_name: template.name,
           study_date: studyDate,
-          diagnosis: conclusion.trim(),
+          diagnosis: "",
           report_text: reportText,
         },
       }),
@@ -347,15 +347,6 @@ ${body}
           </div>
         ))}
 
-        <div className="rounded-3xl border border-border bg-white p-5 shadow-soft">
-          <h3 className="text-sm font-semibold tracking-wide">CONCLUSIÓN</h3>
-          <textarea
-            rows={3}
-            value={conclusion}
-            onChange={(e) => setConclusion(e.target.value)}
-            className={`${inputCls} mt-2 resize-y`}
-          />
-        </div>
       </div>
 
       {/* Acciones + vista previa */}
