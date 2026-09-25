@@ -158,6 +158,32 @@ export function ReportBuilder() {
       .join("");
 
 
+    const used = shots.filter((s) => s.src);
+    const annexCells = used
+      .map(
+        (s, i) =>
+          `<figure><div class="ph"><img src="${s.src}" alt="" /></div><figcaption>${i + 1}. ${esc(
+            s.caption || "—",
+          )}</figcaption></figure>`,
+      )
+      .join("");
+    const annex = used.length
+      ? `<div class="annex">
+  <header class="annex-head">
+    <h1>Anexo ecográfico</h1>
+    <p>${esc(name || "Paciente")}${dni ? ` — DNI: ${esc(dni)}` : ""}</p>
+    <p>${esc(template.name)} · ${formatDate(studyDate)}</p>
+  </header>
+  <div class="grid">${annexCells}</div>
+  <p class="annex-foot">${esc(orgSubtitle || "")}${orgName ? ` — ${esc(orgName)}` : ""}</p>
+</div>`
+      : "";
+
+    const signLines = [closing, signDoctor, signLicense, signArea]
+      .filter((t) => t && t.trim())
+      .map((t) => esc(t.trim()))
+      .join("<br />");
+
     const html = `<!doctype html><html lang="es"><head><meta charset="utf-8" />
 <title>Informe ecográfico — ${esc(name || "Paciente")}</title>
 <style>
@@ -165,6 +191,8 @@ export function ReportBuilder() {
   * { box-sizing: border-box; }
   body { font-family: Georgia, "Times New Roman", serif; color: #14201c; font-size: 12.5px; line-height: 1.55; margin: 0; }
   header { border-bottom: 2px solid #6fc9b6; padding-bottom: 10px; margin-bottom: 14px; }
+  header .brand { display: flex; align-items: center; gap: 12px; }
+  header .brand img { max-height: 46px; max-width: 200px; object-fit: contain; }
   header h1 { margin: 0; font-size: 18px; letter-spacing: .3px; }
   header p { margin: 2px 0 0; font-size: 11.5px; color: #4d6b62; }
   h2 { font-size: 14px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .6px; }
@@ -176,15 +204,30 @@ export function ReportBuilder() {
   section p { margin: 0; text-align: justify; }
   footer { margin-top: 40px; text-align: right; font-size: 12px; }
   footer .line { display: inline-block; border-top: 1px solid #14201c; padding-top: 4px; min-width: 210px; text-align: center; }
+  .annex { page-break-before: always; }
+  .annex-head { text-align: center; }
+  .annex-head h1 { font-size: 15px; text-transform: uppercase; letter-spacing: .6px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm 8mm; margin-top: 10mm; }
+  .grid figure { margin: 0; text-align: center; page-break-inside: avoid; }
+  .grid .ph { background: #000; border: 1px solid #14201c; height: 62mm; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .grid .ph img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .grid figcaption { margin-top: 3mm; font-size: 11.5px; }
+  .annex-foot { margin-top: 12mm; text-align: center; font-size: 11px; color: #4d6b62; }
 </style></head><body>
 <header>
-  <h1>Sanatorio Del Rosario</h1>
-  <p>Sala de Ecografía</p>
+  <div class="brand">
+    ${logo ? `<img src="${logo}" alt="" />` : ""}
+    <div>
+      <h1>${esc(orgName || "")}</h1>
+      <p>${esc(orgSubtitle || "")}</p>
+    </div>
+  </div>
 </header>
 <h2>${esc(template.name)}</h2>
 <table>${rows}</table>
 ${body}
-<footer><div class="line">Cordialmente,<br />Sala de Ecografía<br />Sanatorio Del Rosario</div></footer>
+<footer><div class="line">${signLines}</div></footer>
+${annex}
 <script>window.onload = function () { window.print(); };</script>
 </body></html>`;
 
