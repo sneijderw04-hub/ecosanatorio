@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { FileText, Printer, Save, Search, RotateCcw, Info } from "lucide-react";
+import { FileText, Printer, Save, Search, RotateCcw, Info, ImagePlus, X } from "lucide-react";
 import { adminSaveReport, adminSearchPatients } from "@/lib/booking.functions";
 import {
   REPORT_TEMPLATES,
@@ -52,6 +52,68 @@ export function ReportBuilder() {
   const [query, setQuery] = useState("");
   const [showHints, setShowHints] = useState(true);
 
+  // Membrete y pie de firma editables (se recuerdan en el navegador)
+  const [orgName, setOrgName] = useState("Sanatorio Del Rosario");
+  const [orgSubtitle, setOrgSubtitle] = useState("Sala de Ecografía");
+  const [logo, setLogo] = useState("");
+  const [closing, setClosing] = useState("Cordialmente,");
+  const [signDoctor, setSignDoctor] = useState("");
+  const [signLicense, setSignLicense] = useState("");
+  const [signArea, setSignArea] = useState("Sala de Ecografía");
+
+  type Shot = { src: string; caption: string };
+  const [shots, setShots] = useState<Shot[]>([
+    { src: "", caption: "" },
+    { src: "", caption: "" },
+    { src: "", caption: "" },
+    { src: "", caption: "" },
+  ]);
+
+  const LS_KEY = "eco-report-letterhead";
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (!raw) return;
+      const s = JSON.parse(raw) as Record<string, string>;
+      if (s.orgName !== undefined) setOrgName(s.orgName);
+      if (s.orgSubtitle !== undefined) setOrgSubtitle(s.orgSubtitle);
+      if (s.logo !== undefined) setLogo(s.logo);
+      if (s.closing !== undefined) setClosing(s.closing);
+      if (s.signDoctor !== undefined) setSignDoctor(s.signDoctor);
+      if (s.signLicense !== undefined) setSignLicense(s.signLicense);
+      if (s.signArea !== undefined) setSignArea(s.signArea);
+    } catch {
+      /* preferencias locales opcionales */
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        LS_KEY,
+        JSON.stringify({ orgName, orgSubtitle, logo, closing, signDoctor, signLicense, signArea }),
+      );
+    } catch {
+      /* si el navegador no permite guardar, seguimos igual */
+    }
+  }, [orgName, orgSubtitle, logo, closing, signDoctor, signLicense, signArea]);
+
+  const readImage = (file: File | undefined, apply: (src: string) => void) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Elegí un archivo de imagen (JPG o PNG).");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => apply(String(reader.result ?? ""));
+    reader.onerror = () => toast.error("No se pudo leer la imagen.");
+    reader.readAsDataURL(file);
+  };
+
+  const setShot = (i: number, patch: Partial<Shot>) =>
+    setShots((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
+
   const searchQ = useQuery({
     queryKey: ["report-patient-search", query],
     queryFn: () => searchFn({ data: { query } }),
@@ -96,6 +158,32 @@ export function ReportBuilder() {
       .join("");
 
 
+    const used = shots.filter((s) => s.src);
+    const annexCells = used
+      .map(
+        (s, i) =>
+          `<figure><div class="ph"><img src="${s.src}" alt="" /></div><figcaption>${i + 1}. ${esc(
+            s.caption || "—",
+          )}</figcaption></figure>`,
+      )
+      .join("");
+    const annex = used.length
+      ? `<div class="annex">
+  <header class="annex-head">
+    <h1>Anexo ecográfico</h1>
+    <p>${esc(name || "Paciente")}${dni ? ` — DNI: ${esc(dni)}` : ""}</p>
+    <p>${esc(template.name)} · ${formatDate(studyDate)}</p>
+  </header>
+  <div class="grid">${annexCells}</div>
+  <p class="annex-foot">${esc(orgSubtitle || "")}${orgName ? ` — ${esc(orgName)}` : ""}</p>
+</div>`
+      : "";
+
+    const signLines = [closing, signDoctor, signLicense, signArea]
+      .filter((t) => t && t.trim())
+      .map((t) => esc(t.trim()))
+      .join("<br />");
+
     const html = `<!doctype html><html lang="es"><head><meta charset="utf-8" />
 <title>Informe ecográfico — ${esc(name || "Paciente")}</title>
 <style>
@@ -103,6 +191,8 @@ export function ReportBuilder() {
   * { box-sizing: border-box; }
   body { font-family: Georgia, "Times New Roman", serif; color: #14201c; font-size: 12.5px; line-height: 1.55; margin: 0; }
   header { border-bottom: 2px solid #6fc9b6; padding-bottom: 10px; margin-bottom: 14px; }
+  header .brand { display: flex; align-items: center; gap: 12px; }
+  header .brand img { max-height: 46px; max-width: 200px; object-fit: contain; }
   header h1 { margin: 0; font-size: 18px; letter-spacing: .3px; }
   header p { margin: 2px 0 0; font-size: 11.5px; color: #4d6b62; }
   h2 { font-size: 14px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .6px; }
@@ -114,15 +204,30 @@ export function ReportBuilder() {
   section p { margin: 0; text-align: justify; }
   footer { margin-top: 40px; text-align: right; font-size: 12px; }
   footer .line { display: inline-block; border-top: 1px solid #14201c; padding-top: 4px; min-width: 210px; text-align: center; }
+  .annex { page-break-before: always; }
+  .annex-head { text-align: center; }
+  .annex-head h1 { font-size: 15px; text-transform: uppercase; letter-spacing: .6px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm 8mm; margin-top: 10mm; }
+  .grid figure { margin: 0; text-align: center; page-break-inside: avoid; }
+  .grid .ph { background: #000; border: 1px solid #14201c; height: 62mm; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .grid .ph img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .grid figcaption { margin-top: 3mm; font-size: 11.5px; }
+  .annex-foot { margin-top: 12mm; text-align: center; font-size: 11px; color: #4d6b62; }
 </style></head><body>
 <header>
-  <h1>Sanatorio Del Rosario</h1>
-  <p>Sala de Ecografía</p>
+  <div class="brand">
+    ${logo ? `<img src="${logo}" alt="" />` : ""}
+    <div>
+      <h1>${esc(orgName || "")}</h1>
+      <p>${esc(orgSubtitle || "")}</p>
+    </div>
+  </div>
 </header>
 <h2>${esc(template.name)}</h2>
 <table>${rows}</table>
 ${body}
-<footer><div class="line">Cordialmente,<br />Sala de Ecografía<br />Sanatorio Del Rosario</div></footer>
+<footer><div class="line">${signLines}</div></footer>
+${annex}
 <script>window.onload = function () { window.print(); };</script>
 </body></html>`;
 
@@ -347,6 +452,125 @@ ${body}
           </div>
         ))}
 
+      </div>
+
+      {/* Membrete editable */}
+      <div className="rounded-3xl border border-border bg-white p-5 shadow-soft">
+        <p className="text-sm font-semibold mb-1">Membrete del informe</p>
+        <p className="text-xs text-muted-foreground mb-3">
+          Logo recomendado: banner de 1200 × 240 px, o logo cuadrado de 400 × 400 px (JPG o PNG).
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Nombre del servicio o institución">
+            <input value={orgName} onChange={(e) => setOrgName(e.target.value)} className={inputCls} />
+          </Field>
+          <Field label="Subtítulo (sector o especialidad)">
+            <input value={orgSubtitle} onChange={(e) => setOrgSubtitle(e.target.value)} className={inputCls} />
+          </Field>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm hover:bg-muted">
+            <ImagePlus className="size-4" /> {logo ? "Cambiar logo" : "Subir logo"}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => readImage(e.target.files?.[0], setLogo)}
+            />
+          </label>
+          {logo && (
+            <>
+              <img src={logo} alt="Logo del informe" className="h-12 max-w-[180px] object-contain" />
+              <button
+                type="button"
+                onClick={() => setLogo("")}
+                className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs hover:bg-muted"
+              >
+                <X className="size-3.5" /> Quitar
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Anexo de imágenes */}
+      <div className="rounded-3xl border border-border bg-white p-5 shadow-soft">
+        <p className="text-sm font-semibold mb-1">Imágenes del estudio (hoja aparte)</p>
+        <p className="text-xs text-muted-foreground mb-4">
+          Hasta 4 capturas. Se imprimen en una segunda hoja en grilla de 2×2. Si no cargás ninguna, solo sale la hoja del
+          texto.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {shots.map((s, i) => (
+            <div key={i} className="rounded-2xl border border-border p-3">
+              <div className="flex h-36 items-center justify-center overflow-hidden rounded-xl bg-muted/60">
+                {s.src ? (
+                  <img src={s.src} alt={`Imagen ${i + 1}`} className="max-h-full max-w-full object-contain" />
+                ) : (
+                  <span className="text-xs text-muted-foreground">Imagen {i + 1}</span>
+                )}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs hover:bg-muted">
+                  <ImagePlus className="size-3.5" /> {s.src ? "Cambiar" : "Elegir imagen"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => readImage(e.target.files?.[0], (src) => setShot(i, { src }))}
+                  />
+                </label>
+                {s.src && (
+                  <button
+                    type="button"
+                    onClick={() => setShot(i, { src: "", caption: "" })}
+                    className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs hover:bg-muted"
+                  >
+                    <X className="size-3.5" /> Quitar
+                  </button>
+                )}
+              </div>
+              <input
+                value={s.caption}
+                onChange={(e) => setShot(i, { caption: e.target.value })}
+                placeholder="Nombre del órgano (ej: Riñón derecho)"
+                className={`${inputCls} mt-2`}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Pie de firma */}
+      <div className="rounded-3xl border border-border bg-white p-5 shadow-soft">
+        <p className="text-sm font-semibold mb-3">Pie de firma</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Saludo de cierre">
+            <input value={closing} onChange={(e) => setClosing(e.target.value)} className={inputCls} />
+          </Field>
+          <Field label="Médico (dejalo vacío si se firma con sello)">
+            <input
+              value={signDoctor}
+              onChange={(e) => setSignDoctor(e.target.value)}
+              placeholder="Dr. …"
+              className={inputCls}
+            />
+          </Field>
+          <Field label="Matrícula profesional">
+            <input
+              value={signLicense}
+              onChange={(e) => setSignLicense(e.target.value)}
+              placeholder="M.P. …"
+              className={inputCls}
+            />
+          </Field>
+          <Field label="Servicio o área">
+            <input value={signArea} onChange={(e) => setSignArea(e.target.value)} className={inputCls} />
+          </Field>
+        </div>
+        <p className="mt-3 text-xs text-muted-foreground">
+          El membrete y la firma se recuerdan para los próximos informes en este dispositivo.
+        </p>
       </div>
 
       {/* Acciones + vista previa */}
