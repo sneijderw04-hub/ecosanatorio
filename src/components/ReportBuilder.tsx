@@ -454,6 +454,125 @@ ${annex}
 
       </div>
 
+      {/* Membrete editable */}
+      <div className="rounded-3xl border border-border bg-white p-5 shadow-soft">
+        <p className="text-sm font-semibold mb-1">Membrete del informe</p>
+        <p className="text-xs text-muted-foreground mb-3">
+          Logo recomendado: banner de 1200 × 240 px, o logo cuadrado de 400 × 400 px (JPG o PNG).
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Nombre del servicio o institución">
+            <input value={orgName} onChange={(e) => setOrgName(e.target.value)} className={inputCls} />
+          </Field>
+          <Field label="Subtítulo (sector o especialidad)">
+            <input value={orgSubtitle} onChange={(e) => setOrgSubtitle(e.target.value)} className={inputCls} />
+          </Field>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm hover:bg-muted">
+            <ImagePlus className="size-4" /> {logo ? "Cambiar logo" : "Subir logo"}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => readImage(e.target.files?.[0], setLogo)}
+            />
+          </label>
+          {logo && (
+            <>
+              <img src={logo} alt="Logo del informe" className="h-12 max-w-[180px] object-contain" />
+              <button
+                type="button"
+                onClick={() => setLogo("")}
+                className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs hover:bg-muted"
+              >
+                <X className="size-3.5" /> Quitar
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Anexo de imágenes */}
+      <div className="rounded-3xl border border-border bg-white p-5 shadow-soft">
+        <p className="text-sm font-semibold mb-1">Imágenes del estudio (hoja aparte)</p>
+        <p className="text-xs text-muted-foreground mb-4">
+          Hasta 4 capturas. Se imprimen en una segunda hoja en grilla de 2×2. Si no cargás ninguna, solo sale la hoja del
+          texto.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {shots.map((s, i) => (
+            <div key={i} className="rounded-2xl border border-border p-3">
+              <div className="flex h-36 items-center justify-center overflow-hidden rounded-xl bg-muted/60">
+                {s.src ? (
+                  <img src={s.src} alt={`Imagen ${i + 1}`} className="max-h-full max-w-full object-contain" />
+                ) : (
+                  <span className="text-xs text-muted-foreground">Imagen {i + 1}</span>
+                )}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs hover:bg-muted">
+                  <ImagePlus className="size-3.5" /> {s.src ? "Cambiar" : "Elegir imagen"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => readImage(e.target.files?.[0], (src) => setShot(i, { src }))}
+                  />
+                </label>
+                {s.src && (
+                  <button
+                    type="button"
+                    onClick={() => setShot(i, { src: "", caption: "" })}
+                    className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs hover:bg-muted"
+                  >
+                    <X className="size-3.5" /> Quitar
+                  </button>
+                )}
+              </div>
+              <input
+                value={s.caption}
+                onChange={(e) => setShot(i, { caption: e.target.value })}
+                placeholder="Nombre del órgano (ej: Riñón derecho)"
+                className={`${inputCls} mt-2`}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Pie de firma */}
+      <div className="rounded-3xl border border-border bg-white p-5 shadow-soft">
+        <p className="text-sm font-semibold mb-3">Pie de firma</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Saludo de cierre">
+            <input value={closing} onChange={(e) => setClosing(e.target.value)} className={inputCls} />
+          </Field>
+          <Field label="Médico (dejalo vacío si se firma con sello)">
+            <input
+              value={signDoctor}
+              onChange={(e) => setSignDoctor(e.target.value)}
+              placeholder="Dr. …"
+              className={inputCls}
+            />
+          </Field>
+          <Field label="Matrícula profesional">
+            <input
+              value={signLicense}
+              onChange={(e) => setSignLicense(e.target.value)}
+              placeholder="M.P. …"
+              className={inputCls}
+            />
+          </Field>
+          <Field label="Servicio o área">
+            <input value={signArea} onChange={(e) => setSignArea(e.target.value)} className={inputCls} />
+          </Field>
+        </div>
+        <p className="mt-3 text-xs text-muted-foreground">
+          El membrete y la firma se recuerdan para los próximos informes en este dispositivo.
+        </p>
+      </div>
+
       {/* Acciones + vista previa */}
       <div className="rounded-3xl border border-border bg-white p-5 shadow-soft">
         <div className="flex flex-wrap gap-2">
