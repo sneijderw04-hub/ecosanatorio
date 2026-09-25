@@ -52,6 +52,68 @@ export function ReportBuilder() {
   const [query, setQuery] = useState("");
   const [showHints, setShowHints] = useState(true);
 
+  // Membrete y pie de firma editables (se recuerdan en el navegador)
+  const [orgName, setOrgName] = useState("Sanatorio Del Rosario");
+  const [orgSubtitle, setOrgSubtitle] = useState("Sala de Ecografía");
+  const [logo, setLogo] = useState("");
+  const [closing, setClosing] = useState("Cordialmente,");
+  const [signDoctor, setSignDoctor] = useState("");
+  const [signLicense, setSignLicense] = useState("");
+  const [signArea, setSignArea] = useState("Sala de Ecografía");
+
+  type Shot = { src: string; caption: string };
+  const [shots, setShots] = useState<Shot[]>([
+    { src: "", caption: "" },
+    { src: "", caption: "" },
+    { src: "", caption: "" },
+    { src: "", caption: "" },
+  ]);
+
+  const LS_KEY = "eco-report-letterhead";
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (!raw) return;
+      const s = JSON.parse(raw) as Record<string, string>;
+      if (s.orgName !== undefined) setOrgName(s.orgName);
+      if (s.orgSubtitle !== undefined) setOrgSubtitle(s.orgSubtitle);
+      if (s.logo !== undefined) setLogo(s.logo);
+      if (s.closing !== undefined) setClosing(s.closing);
+      if (s.signDoctor !== undefined) setSignDoctor(s.signDoctor);
+      if (s.signLicense !== undefined) setSignLicense(s.signLicense);
+      if (s.signArea !== undefined) setSignArea(s.signArea);
+    } catch {
+      /* preferencias locales opcionales */
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        LS_KEY,
+        JSON.stringify({ orgName, orgSubtitle, logo, closing, signDoctor, signLicense, signArea }),
+      );
+    } catch {
+      /* si el navegador no permite guardar, seguimos igual */
+    }
+  }, [orgName, orgSubtitle, logo, closing, signDoctor, signLicense, signArea]);
+
+  const readImage = (file: File | undefined, apply: (src: string) => void) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Elegí un archivo de imagen (JPG o PNG).");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => apply(String(reader.result ?? ""));
+    reader.onerror = () => toast.error("No se pudo leer la imagen.");
+    reader.readAsDataURL(file);
+  };
+
+  const setShot = (i: number, patch: Partial<Shot>) =>
+    setShots((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
+
   const searchQ = useQuery({
     queryKey: ["report-patient-search", query],
     queryFn: () => searchFn({ data: { query } }),
