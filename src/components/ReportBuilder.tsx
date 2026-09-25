@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { FileText, Printer, Save, Search, RotateCcw, Info } from "lucide-react";
+import { FileText, Printer, Save, Search, RotateCcw, Info, ImagePlus, X } from "lucide-react";
 import { adminSaveReport, adminSearchPatients } from "@/lib/booking.functions";
 import {
   REPORT_TEMPLATES,
