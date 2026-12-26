@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -17,6 +17,7 @@ import {
   Search,
   Check,
   UserPlus,
+  KeyRound,
 } from "lucide-react";
 
 import { toast } from "sonner";
@@ -28,7 +29,10 @@ import {
   listReceptionReservations,
   receptionSetStatus,
 } from "@/lib/booking.functions";
+import { verifyReceptionPin } from "@/lib/patient-portal.functions";
 import { BodySelector } from "@/components/BodySelector";
+import { PatientPortal } from "@/components/PatientPortal";
+import { PatientFilesPanel } from "@/components/PatientFilesPanel";
 
 export const Route = createFileRoute("/")({
   component: Index,
@@ -207,9 +211,11 @@ function Index() {
   const getSlotsFn = useServerFn(getDaySlots);
   const createReservationFn = useServerFn(createReservation);
   const findPatientFn = useServerFn(findPatientByPhone);
+  const verifyPinFn = useServerFn(verifyReceptionPin);
 
   const [profile, setProfile] = useState<"patient" | "admin" | null>(null);
   const [adminTab, setAdminTab] = useState<"form" | "reception">("form");
+  const [patientTab, setPatientTab] = useState<"turno" | "informes">("turno");
   const getReceptionFn = useServerFn(listReceptionReservations);
   const receptionQ = useQuery({
     queryKey: ["reception-reservations"],
@@ -228,7 +234,8 @@ function Index() {
   const [askingPin, setAskingPin] = useState(false);
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState(false);
-  const ADMIN_PIN = "2000";
+  const [checkingPin, setCheckingPin] = useState(false);
+  const [receptionPin, setReceptionPin] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -269,6 +276,7 @@ function Index() {
     phone?: string;
     preparation?: string;
     notes?: string;
+    orderNumber?: number | null;
   } | null>(null);
 
 
@@ -333,10 +341,11 @@ function Index() {
       }),
     onSuccess: (res) => {
       const queue = (res as { queue_number?: number | null })?.queue_number ?? null;
+      const orderNumber = (res as { order_number?: number | null })?.order_number ?? null;
       toast.success("¡Turno reservado!", {
         description: queue
-          ? `${date} — Lugar N°${queue} (por orden de llegada).`
-          : `${date} a las ${selectedSlot}${email.trim() ? " — te enviamos la confirmación por email." : ""}.`,
+          ? `${date} — Lugar N°${queue}${orderNumber ? ` · N° de orden ${orderNumber}` : ""} (por orden de llegada).`
+          : `${date} a las ${selectedSlot}${orderNumber ? ` · N° de orden ${orderNumber}` : ""}.`,
       });
       setConfirmedData({
         name,
@@ -346,6 +355,7 @@ function Index() {
         phone: phone || undefined,
         preparation: selectedStudy?.preparation || undefined,
         notes: notes || undefined,
+        orderNumber,
       });
       setSelectedSlot(null);
       setNotes("");
@@ -357,6 +367,7 @@ function Index() {
 
   const canSubmit =
     !!name.trim() &&
+    phone.replace(/[^0-9]/g, "").length >= 6 &&
     !!studyId &&
     studyAvailableForDay &&
     dateValid &&
@@ -365,6 +376,10 @@ function Index() {
 
 
   const scrollToForm = () => {
+    if (profile === "patient" && patientTab === "informes") {
+      setPatientTab("turno");
+      return;
+    }
     document.getElementById("reservar")?.scrollIntoView({ behavior: "smooth" });
   };
 
@@ -388,15 +403,20 @@ function Index() {
           <p className="mt-2 text-sm text-muted-foreground">Ingresá el PIN para continuar.</p>
 
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              if (pin === ADMIN_PIN) {
+              setCheckingPin(true);
+              try {
+                await verifyPinFn({ data: { pin } });
+                setReceptionPin(pin);
                 setProfile("admin");
                 setAskingPin(false);
                 setPin("");
                 setPinError(false);
-              } else {
+              } catch {
                 setPinError(true);
+              } finally {
+                setCheckingPin(false);
               }
             }}
             className="mt-6 space-y-3"
@@ -419,9 +439,10 @@ function Index() {
             )}
             <button
               type="submit"
-              className="w-full rounded-full bg-primary text-primary-foreground px-6 py-3 text-sm font-semibold shadow-soft hover:brightness-105 transition"
+              disabled={checkingPin}
+              className="w-full rounded-full bg-primary text-primary-foreground px-6 py-3 text-sm font-semibold shadow-soft hover:brightness-105 transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              Ingresar
+              {checkingPin ? "Verificando…" : "Ingresar"}
             </button>
             <button
               type="button"
@@ -462,7 +483,7 @@ function Index() {
               <span>
                 <span className="block font-semibold text-foreground">Soy paciente</span>
                 <span className="block text-sm text-muted-foreground">
-                  Reservá tu turno de ecografía.
+                  Reservá tu turno y consultá tus informes con tu código.
                 </span>
               </span>
             </button>
@@ -479,7 +500,7 @@ function Index() {
               <span>
                 <span className="block font-semibold text-foreground">Personal administrativo</span>
                 <span className="block text-sm text-muted-foreground">
-                  Cargá un turno y confirmá al teléfono del paciente.
+                  Cargá turnos, gestioná pacientes y subí informes.
                 </span>
               </span>
             </button>
@@ -523,6 +544,37 @@ function Index() {
         </div>
       </header>
 
+      {profile === "patient" && (
+        <div className="mx-auto max-w-5xl px-5 pt-6">
+          <div className="inline-flex rounded-full bg-muted p-1 gap-1">
+            <button
+              type="button"
+              onClick={() => setPatientTab("turno")}
+              className={[
+                "rounded-full px-4 py-2 text-sm font-medium transition",
+                patientTab === "turno"
+                  ? "bg-white text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              ].join(" ")}
+            >
+              Reservar turno
+            </button>
+            <button
+              type="button"
+              onClick={() => setPatientTab("informes")}
+              className={[
+                "rounded-full px-4 py-2 text-sm font-medium transition",
+                patientTab === "informes"
+                  ? "bg-white text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              ].join(" ")}
+            >
+              Mis informes
+            </button>
+          </div>
+        </div>
+      )}
+
       {profile === "admin" && (
         <div className="mx-auto max-w-5xl px-5 pt-6">
           <div className="inline-flex rounded-full bg-muted p-1 gap-1">
@@ -561,10 +613,16 @@ function Index() {
           onRefresh={() => receptionQ.refetch()}
           onSetStatus={(id, status) => setStatusMut.mutate({ id, status })}
           pendingId={setStatusMut.isPending ? setStatusMut.variables?.id : undefined}
+          pin={receptionPin}
         />
       )}
 
-      {(profile !== "admin" || adminTab === "form") && (
+      {profile === "patient" && patientTab === "informes" && (
+        <PatientPortal onGoToBooking={() => setPatientTab("turno")} />
+      )}
+
+      {(profile !== "admin" || adminTab === "form") &&
+        (profile !== "patient" || patientTab === "turno") && (
         <>
       <section className="mx-auto max-w-5xl px-5 pt-10 pb-8 sm:pt-16 sm:pb-12">
 
@@ -889,6 +947,19 @@ function Index() {
               {email.trim() ? "Te confirmaremos el turno a tu email." : "Confirmaremos tu turno por WhatsApp."}
             </p>
 
+            {confirmedData?.orderNumber ? (
+              <div className="rounded-2xl border border-mint bg-mint/20 p-5 shadow-card mt-4">
+                <p className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                  <KeyRound className="size-4" /> N° de orden: {confirmedData.orderNumber}
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Guardá este número: es tu código de acceso para ver tus informes e imágenes en la
+                  sección <span className="font-medium text-foreground">"Mis informes"</span>,
+                  ingresando con tu teléfono y este número.
+                </p>
+              </div>
+            ) : null}
+
             {confirmedData && (() => {
               const targetNumber =
                 profile === "admin"
@@ -953,6 +1024,8 @@ function Index() {
 type ReceptionItem = {
   id: string;
   name: string;
+  phone: string;
+  orderNumber: number | null;
   study: string;
   date: string;
   slot: string;
@@ -992,13 +1065,24 @@ function ReceptionList({
   onRefresh,
   onSetStatus,
   pendingId,
+  pin,
 }: {
   reservations: ReceptionItem[];
   loading: boolean;
   onRefresh: () => void;
   onSetStatus: (id: string, status: "present" | "cancelled") => void;
   pendingId?: string;
+  pin: string;
 }) {
+  const [filesPatient, setFilesPatient] = useState<ReceptionItem | null>(null);
+  const filesPanelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (filesPatient) {
+      filesPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [filesPatient]);
+
   return (
     <section className="mx-auto max-w-5xl px-5 pt-6 pb-20">
       <div className="rounded-3xl bg-white border border-border shadow-soft p-5 sm:p-7">
@@ -1008,7 +1092,9 @@ function ReceptionList({
               Pacientes
             </h2>
             <p className="text-sm text-muted-foreground">
-              Quién está presente, quién no llegó y quién canceló.
+              Quién está presente, quién no llegó y quién canceló. Desde{" "}
+              <span className="font-medium text-foreground">Archivos</span> podés subir informes
+              en PDF o imágenes para que el paciente los vea en "Mis informes".
             </p>
           </div>
           <button
@@ -1049,6 +1135,7 @@ function ReceptionList({
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground border-b border-border">
+                  <th className="py-2 pr-3 font-medium">N° orden</th>
                   <th className="py-2 pr-3 font-medium">Nombre</th>
                   <th className="py-2 pr-3 font-medium">Estudio</th>
                   <th className="py-2 pr-3 font-medium">Fecha y hora</th>
@@ -1064,8 +1151,22 @@ function ReceptionList({
                       key={r.id}
                       className={`border-b border-border/60 ${meta.rowClass}`}
                     >
+                      <td className="py-3 pr-3 whitespace-nowrap">
+                        {r.orderNumber ? (
+                          <span className="inline-flex items-center rounded-full bg-mint/40 px-2.5 py-1 text-xs font-semibold text-foreground">
+                            #{r.orderNumber}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </td>
                       <td className="py-3 pr-3 font-medium text-foreground">
-                        {r.name}
+                        <span className="block">{r.name}</span>
+                        {r.phone ? (
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            {r.phone}
+                          </span>
+                        ) : null}
                       </td>
                       <td className="py-3 pr-3 text-muted-foreground">{r.study}</td>
                       <td className="py-3 pr-3 text-muted-foreground whitespace-nowrap">
@@ -1078,7 +1179,14 @@ function ReceptionList({
                         </span>
                       </td>
                       <td className="py-3 whitespace-nowrap text-right">
-                        <div className="inline-flex gap-2">
+                        <div className="inline-flex flex-wrap justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setFilesPatient(r)}
+                            className="rounded-full bg-sky/50 text-sky-foreground px-3 py-1.5 text-xs font-medium hover:brightness-95 transition"
+                          >
+                            Archivos
+                          </button>
                           <button
                             type="button"
                             disabled={
@@ -1110,6 +1218,19 @@ function ReceptionList({
           </div>
         )}
       </div>
+
+      {filesPatient && (
+        <div className="mt-4" ref={filesPanelRef}>
+          <PatientFilesPanel
+            variant="reception"
+            pin={pin}
+            phone={filesPatient.phone}
+            patientName={filesPatient.name}
+            onClose={() => setFilesPatient(null)}
+            onChanged={onRefresh}
+          />
+        </div>
+      )}
     </section>
   );
 }
@@ -1125,6 +1246,7 @@ function buildWhatsAppLink(
     slot: string;
     preparation?: string;
     notes?: string;
+    orderNumber?: number | null;
   },
   useWebClient = false,
 ): string {
@@ -1139,6 +1261,9 @@ function buildWhatsAppLink(
     `Fecha: ${data.date}`,
     `Hora: ${data.slot}`,
   );
+  if (data.orderNumber) {
+    parts.push(`N° de orden (código para ver informes): ${data.orderNumber}`);
+  }
 
   if (useWebClient) {
     parts.push("", "Preparación:", data.preparation || "-");

@@ -51,6 +51,7 @@ import {
   adminWhoAmI,
 } from "@/lib/booking.functions";
 import { ReportBuilder } from "@/components/ReportBuilder";
+import { PatientFilesPanel } from "@/components/PatientFilesPanel";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   component: AdminPage,
@@ -600,6 +601,7 @@ type PatientResult = {
   lastDate: string;
   lastStudy: string;
   lastSlot: string;
+  order_number: number | null;
 };
 
 type HistoryEntry = {
@@ -669,7 +671,14 @@ function PatientsPanel() {
                       ].join(" ")}
                     >
                       <span>
-                        <span className="font-medium text-sm">{p.name || "—"}</span>
+                        <span className="font-medium text-sm">
+                          {p.name || "—"}
+                          {p.order_number ? (
+                            <span className="ml-2 rounded-full bg-mint/50 px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                              N° orden {p.order_number}
+                            </span>
+                          ) : null}
+                        </span>
                         <span className="block text-xs text-muted-foreground">
                           {p.phone || "Sin teléfono"} · último: {p.lastStudy || "—"} ({formatDateLabel(p.lastDate)})
                         </span>
@@ -750,7 +759,10 @@ function PatientHistory({ patient }: { patient: PatientResult }) {
       <div className="flex items-center justify-between mb-1">
         <div>
           <h3 className="text-lg font-semibold">{patient.name || "Paciente"}</h3>
-          <p className="text-xs text-muted-foreground">{patient.phone || "Sin teléfono"}</p>
+          <p className="text-xs text-muted-foreground">
+            {patient.phone || "Sin teléfono"}
+            {patient.order_number ? ` · N° de orden ${patient.order_number}` : ""}
+          </p>
         </div>
       </div>
 
@@ -913,6 +925,14 @@ function PatientHistory({ patient }: { patient: PatientResult }) {
             )}
           </div>
         )}
+      </div>
+
+      <div className="mt-4">
+        <PatientFilesPanel
+          variant="admin"
+          phone={patient.phone}
+          patientName={patient.name}
+        />
       </div>
     </Card>
   );

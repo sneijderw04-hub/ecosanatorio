@@ -168,6 +168,7 @@ export function formatReservationEmails(opts: {
   slot_time: string;
   notes: string;
   manage_url?: string;
+  order_number?: number | null;
 }) {
   const dateLabel = (() => {
     const [y, m, d] = opts.date.split("-").map(Number);
@@ -193,6 +194,9 @@ export function formatReservationEmails(opts: {
     `📅 Fecha: ${dateLabel}`,
     `🕒 Hora: ${opts.slot_time}`,
     `📝 Observaciones: ${opts.notes || "—"}`,
+    ...(opts.order_number
+      ? [`🔑 N° de orden (código del portal de pacientes): ${opts.order_number}`]
+      : []),
     ...manageBlockAdmin,
   ].join("\n");
 
@@ -217,6 +221,13 @@ export function formatReservationEmails(opts: {
     `🩺 Estudio: ${opts.study_name}`,
     `📅 Fecha: ${dateLabel}`,
     `🕒 Hora: ${opts.slot_time}`,
+    ...(opts.order_number
+      ? [
+          "",
+          `🔑 Tu N° de orden es: ${opts.order_number}`,
+          "Guardalo: con tu teléfono y este número podés entrar a \"Mis informes\" en la web para ver tus informes e imágenes cuando estén cargados.",
+        ]
+      : []),
     ...manageBlockPatient,
     "",
     "Muchas gracias 😊",

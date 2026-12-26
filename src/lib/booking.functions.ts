@@ -4,6 +4,7 @@ import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertAdmin, generateSlots } from "@/lib/booking.server";
+import { ensurePatient, normalizePhoneDigits } from "@/lib/patients.server";
 
 function getBaseUrl(): string {
   const origin = getRequestHeader("origin");
@@ -199,6 +200,13 @@ export const createReservation = createServerFn({ method: "POST" })
       if (cntErr) throw new Error(cntErr.message);
       const nextQueue = ((existing?.[0]?.queue_number as number | null) ?? 0) + 1;
 
+      // Portal account: assigns the next sequential order number (access code 1..1000).
+      const portalPatient = await ensurePatient({
+        phone: data.patient_phone,
+        name: data.patient_name,
+        email: data.patient_email,
+      });
+
       const { data: inserted, error } = await supabaseAdmin
         .from("reservations")
         .insert({
@@ -225,6 +233,7 @@ export const createReservation = createServerFn({ method: "POST" })
         manage_url,
         walkin: true,
         queue_number: nextQueue,
+        order_number: portalPatient.order_number,
       };
     }
 
@@ -247,6 +256,13 @@ export const createReservation = createServerFn({ method: "POST" })
       duration_minutes: sched.data.interval_minutes,
     });
     if (busy) throw new Error("Ese horario ya está ocupado en el calendario.");
+
+    // Portal account: assigns the next sequential order number (access code 1..1000).
+    const portalPatient = await ensurePatient({
+      phone: data.patient_phone,
+      name: data.patient_name,
+      email: data.patient_email,
+    });
 
     const { data: inserted, error } = await supabaseAdmin
       .from("reservations")
@@ -293,6 +309,7 @@ export const createReservation = createServerFn({ method: "POST" })
         slot_time: data.slot_time,
         notes: data.notes,
         manage_url,
+        order_number: portalPatient.order_number,
       });
 
       await sendGmail({
@@ -311,7 +328,14 @@ export const createReservation = createServerFn({ method: "POST" })
       console.error("Google integrations failed", e);
     }
 
-    return { ok: true, manage_token: inserted!.manage_token, manage_url, walkin: false, queue_number: null };
+    return {
+      ok: true,
+      manage_token: inserted!.manage_token,
+      manage_url,
+      walkin: false,
+      queue_number: null,
+      order_number: portalPatient.order_number,
+    };
   });
 
 
@@ -361,24 +385,42 @@ export const listReceptionReservations = createServerFn({ method: "GET" }).handl
 
     const { data, error } = await supabaseAdmin
       .from("reservations")
-      .select("id, patient_name, date, slot_time, status, intake_at, attended_at, study:study_types(name)")
+      .select(
+        "id, patient_name, patient_phone, date, slot_time, status, intake_at, attended_at, study:study_types(name)",
+      )
       .gte("date", fromStr)
       .order("date", { ascending: true })
       .order("slot_time", { ascending: true })
       .limit(500);
     if (error) throw new Error(error.message);
 
+    // Portal order numbers (ignored if the migration wasn't applied yet).
+    const { data: portalPatients } = await supabaseAdmin
+      .from("patients")
+      .select("phone, order_number");
+    const orderByPhone = new Map<string, number>();
+    for (const p of portalPatients ?? []) {
+      const digits = normalizePhoneDigits(p.phone ?? "");
+      if (digits) orderByPhone.set(digits, p.order_number);
+    }
+
     return {
-      reservations: (data ?? []).map((r) => ({
-        id: r.id,
-        name: r.patient_name,
-        study: (r.study as { name?: string } | null)?.name ?? "",
-        date: r.date,
-        slot: (r.slot_time ?? "").slice(0, 5),
-        status: r.status,
-        intake_at: r.intake_at ?? null,
-        attended_at: r.attended_at ?? null,
-      })),
+      reservations: (data ?? []).map((r) => {
+        const phone = (r.patient_phone ?? "").trim();
+        const digits = normalizePhoneDigits(phone);
+        return {
+          id: r.id,
+          name: r.patient_name,
+          phone,
+          orderNumber: digits ? orderByPhone.get(digits) ?? null : null,
+          study: (r.study as { name?: string } | null)?.name ?? "",
+          date: r.date,
+          slot: (r.slot_time ?? "").slice(0, 5),
+          status: r.status,
+          intake_at: r.intake_at ?? null,
+          attended_at: r.attended_at ?? null,
+        };
+      }),
     };
   },
 );
@@ -812,6 +854,16 @@ export const adminSearchPatients = createServerFn({ method: "POST" })
     const { data: rows, error } = await qb;
     if (error) throw new Error(error.message);
 
+    // Portal order numbers by phone (ignored if the migration wasn't applied yet).
+    const { data: portalPatients } = await supabaseAdmin
+      .from("patients")
+      .select("phone, order_number");
+    const orderByPhone = new Map<string, number>();
+    for (const p of portalPatients ?? []) {
+      const digitsPhone = normalizePhone(p.phone ?? "");
+      if (digitsPhone) orderByPhone.set(digitsPhone, p.order_number);
+    }
+
     // Group by normalized phone (fallback to lowercased name when no phone).
     const map = new Map<
       string,
@@ -823,11 +875,13 @@ export const adminSearchPatients = createServerFn({ method: "POST" })
         lastDate: string;
         lastStudy: string;
         lastSlot: string;
+        order_number: number | null;
       }
     >();
     for (const r of rows ?? []) {
       const phone = (r.patient_phone ?? "").trim();
-      const key = normalizePhone(phone) || `name:${(r.patient_name ?? "").toLowerCase().trim()}`;
+      const digitsPhone = normalizePhone(phone);
+      const key = digitsPhone || `name:${(r.patient_name ?? "").toLowerCase().trim()}`;
       if (!map.has(key)) {
         map.set(key, {
           key,
@@ -837,6 +891,7 @@ export const adminSearchPatients = createServerFn({ method: "POST" })
           lastDate: r.date,
           lastStudy: (r.study as { name?: string } | null)?.name ?? "",
           lastSlot: (r.slot_time ?? "").slice(0, 5),
+          order_number: digitsPhone ? orderByPhone.get(digitsPhone) ?? null : null,
         });
       }
     }
