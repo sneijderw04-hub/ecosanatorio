@@ -55,6 +55,60 @@ export type Database = {
         }
         Relationships: []
       }
+      patient_history: {
+        Row: {
+          created_at: string
+          diagnosis: string
+          id: string
+          observations: string
+          patient_name: string
+          patient_phone: string
+          report_data: Json | null
+          report_file_id: string | null
+          study_date: string
+          study_id: string | null
+          study_name: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          diagnosis?: string
+          id?: string
+          observations?: string
+          patient_name?: string
+          patient_phone?: string
+          report_data?: Json | null
+          report_file_id?: string | null
+          study_date: string
+          study_id?: string | null
+          study_name?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          diagnosis?: string
+          id?: string
+          observations?: string
+          patient_name?: string
+          patient_phone?: string
+          report_data?: Json | null
+          report_file_id?: string | null
+          study_date?: string
+          study_id?: string | null
+          study_name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "patient_history_study_id_fkey"
+            columns: ["study_id"]
+            isOneToOne: false
+            referencedRelation: "study_types"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       patient_files: {
         Row: {
           description: string
@@ -99,54 +153,6 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      patient_history: {
-        Row: {
-          created_at: string
-          diagnosis: string
-          id: string
-          observations: string
-          patient_name: string
-          patient_phone: string
-          study_date: string
-          study_id: string | null
-          study_name: string
-          updated_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          diagnosis?: string
-          id?: string
-          observations?: string
-          patient_name?: string
-          patient_phone?: string
-          study_date: string
-          study_id?: string | null
-          study_name?: string
-          updated_at?: string
-        }
-        Update: {
-          created_at?: string
-          diagnosis?: string
-          id?: string
-          observations?: string
-          patient_name?: string
-          patient_phone?: string
-          study_date?: string
-          study_id?: string | null
-          study_name?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "patient_history_study_id_fkey"
-            columns: ["study_id"]
-            isOneToOne: false
-            referencedRelation: "study_types"
             referencedColumns: ["id"]
           },
         ]

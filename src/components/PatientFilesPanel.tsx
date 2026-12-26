@@ -15,9 +15,7 @@ import {
   adminDeletePatientFile,
   adminGetPatientPortalInfo,
   adminUploadPatientFile,
-  receptionDeletePatientFile,
   receptionGetPatientPortalInfo,
-  receptionUploadPatientFile,
 } from "@/lib/patient-portal.functions";
 
 type PortalFile = {
@@ -80,13 +78,12 @@ export function PatientFilesPanel({
   onClose?: () => void;
   onChanged?: () => void;
 }) {
+  const isAdmin = variant === "admin";
   const qc = useQueryClient();
   const adminInfoFn = useServerFn(adminGetPatientPortalInfo);
   const adminUploadFn = useServerFn(adminUploadPatientFile);
   const adminDeleteFn = useServerFn(adminDeletePatientFile);
   const recInfoFn = useServerFn(receptionGetPatientPortalInfo);
-  const recUploadFn = useServerFn(receptionUploadPatientFile);
-  const recDeleteFn = useServerFn(receptionDeletePatientFile);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -111,6 +108,10 @@ export function PatientFilesPanel({
   });
 
   const handleUpload = async () => {
+    if (!isAdmin) {
+      toast.error("Recepción solo puede ver y descargar archivos. Para subir o eliminar, usá el panel de administración.");
+      return;
+    }
     if (!file) {
       toast.error("Elegí un archivo PDF o una imagen.");
       return;
@@ -131,10 +132,7 @@ export function PatientFilesPanel({
         mime_type: file.type || "",
         data_base64: dataBase64,
       };
-      const res =
-        variant === "admin"
-          ? await adminUploadFn({ data: base })
-          : await recUploadFn({ data: { ...base, pin: pin ?? "" } });
+      const res = await adminUploadFn({ data: base });
       toast.success("Archivo subido.", {
         description: `Código de acceso del paciente: N° ${res.order_number}. Ya puede verlo en "Mis informes".`,
       });
@@ -152,14 +150,14 @@ export function PatientFilesPanel({
   };
 
   const handleDelete = async (id: string) => {
+    if (!isAdmin) {
+      toast.error("Recepción solo puede ver y descargar archivos.");
+      return;
+    }
     if (!window.confirm("¿Eliminar este archivo? El paciente dejará de verlo.")) return;
     setBusy(true);
     try {
-      if (variant === "admin") {
-        await adminDeleteFn({ data: { id } });
-      } else {
-        await recDeleteFn({ data: { id, pin: pin ?? "" } });
-      }
+      await adminDeleteFn({ data: { id } });
       toast.success("Archivo eliminado.");
       await qc.invalidateQueries({ queryKey });
       onChanged?.();
@@ -200,8 +198,8 @@ export function PatientFilesPanel({
 
       {phoneDigits.length < 6 ? (
         <p className="text-sm text-muted-foreground">
-          Este paciente no tiene un teléfono válido cargado. Cargá un teléfono para poder subirle
-          informes.
+          Este paciente no tiene un teléfono válido cargado. Cargá un teléfono para poder consultar
+          sus archivos.
         </p>
       ) : (
         <>
@@ -214,52 +212,59 @@ export function PatientFilesPanel({
             </p>
           ) : (
             <p className="text-xs text-muted-foreground">
-              Este paciente todavía no tiene código de acceso. Al subir el primer archivo se le
-              asigna automáticamente el próximo N° de orden (1 al 1000).
+              Este paciente todavía no tiene código de acceso. Se le asigna automáticamente al
+              publicar su primer informe o archivo (N° de orden del 1 al 1000).
             </p>
           )}
 
-          <div className="mt-4 rounded-2xl bg-muted/60 p-4 space-y-3">
-            <p className="text-sm font-medium text-foreground">Subir PDF o imagen</p>
-            <div className="grid sm:grid-cols-2 gap-3">
+          {isAdmin ? (
+            <div className="mt-4 rounded-2xl bg-muted/60 p-4 space-y-3">
+              <p className="text-sm font-medium text-foreground">Subir PDF o imagen</p>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  maxLength={200}
+                  placeholder="Título (ej: Informe ecografía abdominal)"
+                  className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
+                />
+                <input
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  maxLength={500}
+                  placeholder="Descripción breve (opcional)"
+                  className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
+                />
+              </div>
               <input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                maxLength={200}
-                placeholder="Título (ej: Informe ecografía abdominal)"
-                className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
+                key={inputKey}
+                type="file"
+                accept=".pdf,application/pdf,image/png,image/jpeg,image/webp,image/gif"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                className="block w-full cursor-pointer text-sm text-muted-foreground file:mr-3 file:rounded-full file:border-0 file:bg-primary/25 file:px-4 file:py-2 file:text-sm file:font-medium file:text-foreground hover:file:bg-primary/40"
               />
-              <input
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                maxLength={500}
-                placeholder="Descripción breve (opcional)"
-                className="w-full bg-white rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 transition"
-              />
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleUpload}
+                  disabled={!file || busy}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-sm font-medium shadow-soft hover:brightness-105 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Upload className="size-4" /> {busy ? "Subiendo…" : "Subir archivo"}
+                </button>
+                {file && (
+                  <span className="text-xs text-muted-foreground truncate max-w-[240px]">
+                    {file.name}
+                  </span>
+                )}
+              </div>
             </div>
-            <input
-              key={inputKey}
-              type="file"
-              accept=".pdf,application/pdf,image/png,image/jpeg,image/webp,image/gif"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="block w-full cursor-pointer text-sm text-muted-foreground file:mr-3 file:rounded-full file:border-0 file:bg-primary/25 file:px-4 file:py-2 file:text-sm file:font-medium file:text-foreground hover:file:bg-primary/40"
-            />
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={handleUpload}
-                disabled={!file || busy}
-                className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-sm font-medium shadow-soft hover:brightness-105 transition disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Upload className="size-4" /> {busy ? "Subiendo…" : "Subir archivo"}
-              </button>
-              {file && (
-                <span className="text-xs text-muted-foreground truncate max-w-[240px]">
-                  {file.name}
-                </span>
-              )}
-            </div>
-          </div>
+          ) : (
+            <p className="mt-4 rounded-2xl bg-sky/30 px-4 py-3 text-xs text-muted-foreground">
+              Modo recepción: solo podés consultar y descargar los archivos. Para subir o eliminar
+              informes, hacelo desde el panel de administración.
+            </p>
+          )}
 
           <div className="mt-4">
             {infoQ.isLoading ? (
@@ -316,19 +321,21 @@ export function PatientFilesPanel({
                         className="shrink-0 inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-muted transition"
                         title="Ver archivo"
                       >
-                        <ExternalLink className="size-3.5" /> Ver
+                        <ExternalLink className="size-3.5" /> Ver / descargar
                       </a>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(f.id)}
-                      disabled={busy}
-                      className="shrink-0 text-busy-foreground/80 hover:text-busy-foreground disabled:opacity-40 transition"
-                      aria-label="Eliminar archivo"
-                      title="Eliminar archivo"
-                    >
-                      <Trash2 className="size-4" />
-                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(f.id)}
+                        disabled={busy}
+                        className="shrink-0 text-busy-foreground/80 hover:text-busy-foreground disabled:opacity-40 transition"
+                        aria-label="Eliminar archivo"
+                        title="Eliminar archivo"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

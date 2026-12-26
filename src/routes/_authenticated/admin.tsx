@@ -25,6 +25,10 @@ import {
   ChevronDown,
   FileText,
   Activity,
+  Download,
+  Send,
+  KeyRound,
+  FilePlus2,
 } from "lucide-react";
 import {
   adminAddBlockedDate,
@@ -35,6 +39,7 @@ import {
   adminDeleteStudy,
   adminGetSaturdayMode,
   adminGetWhatsappNumber,
+  adminPublishHistoryReport,
   adminSetSaturdayMode,
   adminListBlockedDates,
   adminListPatientHistory,
@@ -50,6 +55,16 @@ import {
   adminUpsertStudy,
   adminWhoAmI,
 } from "@/lib/booking.functions";
+import {
+  adminGetReceptionPin,
+  adminSetReceptionPin,
+} from "@/lib/patient-portal.functions";
+import {
+  downloadReportPdf,
+  generateReportPdf,
+  reportReadyWhatsAppUrl,
+} from "@/lib/report-pdf";
+import { isReportSnapshot, type ReportSnapshot } from "@/lib/report-snapshot";
 import { ReportBuilder } from "@/components/ReportBuilder";
 import { PatientFilesPanel } from "@/components/PatientFilesPanel";
 
@@ -71,6 +86,11 @@ function AdminPage() {
   const whoAmIFn = useServerFn(adminWhoAmI);
   const meQ = useQuery({ queryKey: ["whoami"], queryFn: () => whoAmIFn() });
   const [tab, setTab] = useState<Tab>("reservas");
+  const [reportPrefill, setReportPrefill] = useState<{
+    name: string;
+    phone: string;
+    email?: string;
+  } | null>(null);
 
   const logout = async () => {
     await supabase.auth.signOut();
@@ -150,8 +170,20 @@ function AdminPage() {
         </div>
 
         {tab === "reservas" && <ReservationsPanel />}
-        {tab === "informes" && <ReportBuilder />}
-        {tab === "pacientes" && <PatientsPanel />}
+        {tab === "informes" && (
+          <ReportBuilder
+            prefill={reportPrefill}
+            onPrefillUsed={() => setReportPrefill(null)}
+          />
+        )}
+        {tab === "pacientes" && (
+          <PatientsPanel
+            onNewReport={(p) => {
+              setReportPrefill({ name: p.name, phone: p.phone, email: p.email });
+              setTab("informes");
+            }}
+          />
+        )}
         {tab === "estudios" && <StudiesPanel />}
         {tab === "horarios" && <SchedulePanel />}
         {tab === "bloqueadas" && <BlockedDatesPanel />}
@@ -606,14 +638,22 @@ type PatientResult = {
 
 type HistoryEntry = {
   id: string;
+  patient_phone?: string;
+  patient_name?: string;
   study_name: string;
   study_date: string;
   diagnosis: string;
   observations: string;
+  report_data?: unknown | null;
+  report_file_id?: string | null;
   created_at: string;
 };
 
-function PatientsPanel() {
+function PatientsPanel({
+  onNewReport,
+}: {
+  onNewReport: (p: PatientResult) => void;
+}) {
   const searchFn = useServerFn(adminSearchPatients);
   const [term, setTerm] = useState("");
   const [query, setQuery] = useState("");
@@ -693,12 +733,18 @@ function PatientsPanel() {
         )}
       </Card>
 
-      {selected && <PatientHistory patient={selected} />}
+      {selected && <PatientHistory patient={selected} onNewReport={onNewReport} />}
     </div>
   );
 }
 
-function PatientHistory({ patient }: { patient: PatientResult }) {
+function PatientHistory({
+  patient,
+  onNewReport,
+}: {
+  patient: PatientResult;
+  onNewReport: (p: PatientResult) => void;
+}) {
   const qc = useQueryClient();
   const listFn = useServerFn(adminListPatientHistory);
   const addFn = useServerFn(adminAddPatientHistory);
@@ -750,13 +796,70 @@ function PatientHistory({ patient }: { patient: PatientResult }) {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const publishHistoryFn = useServerFn(adminPublishHistoryReport);
+  const [busyEntry, setBusyEntry] = useState<string | null>(null);
+
+  const handleDownloadHistory = async (entry: HistoryEntry, snapshot: ReportSnapshot) => {
+    setBusyEntry(`download:${entry.id}`);
+    try {
+      const res = await downloadReportPdf(snapshot);
+      toast.success("PDF descargado.", { description: res.fileName });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo generar el PDF.");
+    } finally {
+      setBusyEntry(null);
+    }
+  };
+
+  const handlePublishHistory = async (entry: HistoryEntry, snapshot: ReportSnapshot) => {
+    setBusyEntry(`publish:${entry.id}`);
+    try {
+      const pdf = await generateReportPdf(snapshot);
+      const res = await publishHistoryFn({
+        data: {
+          id: entry.id,
+          file_name: pdf.fileName,
+          data_base64: pdf.base64,
+        },
+      });
+      const phoneForWa = snapshot.patient?.phone || entry.patient_phone || patient.phone;
+      const waUrl =
+        phoneForWa.replace(/\D/g, "").length >= 6
+          ? reportReadyWhatsAppUrl({
+              phone: phoneForWa,
+              name: entry.patient_name || patient.name,
+              studyName: entry.study_name,
+              orderNumber: res.order_number,
+            })
+          : null;
+      toast.success("Informe publicado en Mis informes.", {
+        description: `Código de acceso del paciente: N° ${res.order_number}.${
+          res.email_sent ? " También enviamos el aviso por email." : ""
+        }`,
+        action: waUrl
+          ? {
+              label: "Avisar por WhatsApp",
+              onClick: () => window.open(waUrl, "_blank", "noopener,noreferrer"),
+            }
+          : undefined,
+      });
+      qc.invalidateQueries({ queryKey: historyKey });
+      qc.invalidateQueries({ queryKey: ["patient-files"] });
+      qc.invalidateQueries({ queryKey: ["reception-reservations"] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo publicar el informe.");
+    } finally {
+      setBusyEntry(null);
+    }
+  };
+
   const entries = (histQ.data?.entries ?? []) as HistoryEntry[];
   const lastAttention = histQ.data?.lastAttention ?? null;
   const lastEntry = entries[0] ?? null;
 
   return (
     <Card>
-      <div className="flex items-center justify-between mb-1">
+      <div className="flex items-start justify-between gap-3 mb-1">
         <div>
           <h3 className="text-lg font-semibold">{patient.name || "Paciente"}</h3>
           <p className="text-xs text-muted-foreground">
@@ -764,6 +867,13 @@ function PatientHistory({ patient }: { patient: PatientResult }) {
             {patient.order_number ? ` · N° de orden ${patient.order_number}` : ""}
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => onNewReport(patient)}
+          className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-3.5 py-2 text-xs font-medium shadow-soft hover:brightness-105 transition"
+        >
+          <FilePlus2 className="size-3.5" /> Nuevo informe
+        </button>
       </div>
 
       {/* Summary */}
@@ -886,41 +996,75 @@ function PatientHistory({ patient }: { patient: PatientResult }) {
               <p className="text-sm text-muted-foreground">Sin entradas en el historial.</p>
             ) : (
               <ol className="space-y-2.5">
-                {entries.map((e) => (
-                  <li key={e.id} className="rounded-xl border border-border p-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-medium">{e.study_name}</span>
-                          <span className="text-xs text-muted-foreground">
-                            {formatDateLabel(e.study_date)}
-                          </span>
+                {entries.map((e) => {
+                  const snapshot = isReportSnapshot(e.report_data) ? e.report_data : null;
+                  const isDownloading = busyEntry === `download:${e.id}`;
+                  const isPublishing = busyEntry === `publish:${e.id}`;
+                  return (
+                    <li key={e.id} className="rounded-xl border border-border p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-medium">{e.study_name}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {formatDateLabel(e.study_date)}
+                            </span>
+                            {snapshot && e.report_file_id && (
+                              <span className="rounded-full bg-mint/50 px-2 py-0.5 text-[10px] font-medium text-foreground">
+                                Publicado en Mis informes
+                              </span>
+                            )}
+                          </div>
+                          {e.diagnosis && (
+                            <p className="text-sm mt-1">
+                              <span className="text-muted-foreground">Diagnóstico: </span>
+                              {e.diagnosis}
+                            </p>
+                          )}
+                          {e.observations && (
+                            <p className="text-sm mt-0.5">
+                              <span className="text-muted-foreground">Observaciones: </span>
+                              {e.observations}
+                            </p>
+                          )}
+                          {snapshot && (
+                            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadHistory(e, snapshot)}
+                                disabled={busyEntry !== null}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-white px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                              >
+                                <Download className="size-3.5" />{" "}
+                                {isDownloading ? "Generando PDF…" : "Descargar PDF"}
+                              </button>
+                              {!e.report_file_id ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handlePublishHistory(e, snapshot)}
+                                  disabled={busyEntry !== null}
+                                  className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-xs font-medium shadow-soft hover:brightness-105 disabled:opacity-50"
+                                >
+                                  <Send className="size-3.5" />{" "}
+                                  {isPublishing ? "Publicando…" : "Publicar en Mis informes"}
+                                </button>
+                              ) : null}
+                            </div>
+                          )}
                         </div>
-                        {e.diagnosis && (
-                          <p className="text-sm mt-1">
-                            <span className="text-muted-foreground">Diagnóstico: </span>
-                            {e.diagnosis}
-                          </p>
-                        )}
-                        {e.observations && (
-                          <p className="text-sm mt-0.5">
-                            <span className="text-muted-foreground">Observaciones: </span>
-                            {e.observations}
-                          </p>
-                        )}
+                        <button
+                          onClick={() => {
+                            if (window.confirm("¿Eliminar esta entrada del historial?")) delMut.mutate(e.id);
+                          }}
+                          title="Eliminar entrada"
+                          className="shrink-0 text-busy-foreground/70 hover:text-busy-foreground"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
                       </div>
-                      <button
-                        onClick={() => {
-                          if (window.confirm("¿Eliminar esta entrada del historial?")) delMut.mutate(e.id);
-                        }}
-                        title="Eliminar entrada"
-                        className="shrink-0 text-busy-foreground/70 hover:text-busy-foreground"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ol>
             )}
           </div>
@@ -1411,8 +1555,93 @@ function SettingsPanel() {
         )}
       </Card>
 
+      <ReceptionPinPanel />
+
       <SaturdayModePanel />
     </div>
+  );
+}
+
+// ---------- AJUSTES: PIN de recepción ----------
+function ReceptionPinPanel() {
+  const qc = useQueryClient();
+  const getFn = useServerFn(adminGetReceptionPin);
+  const setFn = useServerFn(adminSetReceptionPin);
+  const q = useQuery({ queryKey: ["admin-reception-pin"], queryFn: () => getFn() });
+  const [pin, setPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
+
+  const saveMut = useMutation({
+    mutationFn: (value: string) => setFn({ data: { pin: value } }),
+    onSuccess: () => {
+      toast.success("PIN de recepción actualizado.");
+      setPin("");
+      setConfirmPin("");
+      qc.invalidateQueries({ queryKey: ["admin-reception-pin"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const valid = /^\d{4,8}$/.test(pin) && pin === confirmPin;
+
+  return (
+    <Card>
+      <h2 className="text-lg font-semibold mb-1 flex items-center gap-2">
+        <KeyRound className="size-5 text-primary-foreground" /> PIN de recepción
+      </h2>
+      <p className="text-sm text-muted-foreground mb-4">
+        Con este PIN se accede al modo recepción para ver turnos y consultar/descargar archivos de
+        pacientes (solo lectura). Cambialo si lo compartiste o querés mayor seguridad.
+      </p>
+
+      {q.isLoading ? (
+        <p className="text-sm text-muted-foreground">Cargando PIN actual…</p>
+      ) : (
+        <p className="text-sm mb-4">
+          PIN actual:{" "}
+          <span className="inline-flex items-center rounded-full bg-mint/50 px-3 py-1 font-mono text-sm font-semibold tracking-widest text-foreground">
+            {q.data?.pin ?? "2000"}
+          </span>
+        </p>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs">
+          <span className="block mb-1 text-muted-foreground">Nuevo PIN (4 a 8 dígitos)</span>
+          <input
+            type="password"
+            inputMode="numeric"
+            value={pin}
+            onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, "").slice(0, 8))}
+            placeholder="Ej: 2000"
+            className="w-full rounded-xl border border-border bg-white px-3 py-2 text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+        </label>
+        <label className="text-xs">
+          <span className="block mb-1 text-muted-foreground">Repetir nuevo PIN</span>
+          <input
+            type="password"
+            inputMode="numeric"
+            value={confirmPin}
+            onChange={(e) => setConfirmPin(e.target.value.replace(/[^0-9]/g, "").slice(0, 8))}
+            placeholder="Repetí el PIN"
+            className="w-full rounded-xl border border-border bg-white px-3 py-2 text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+        </label>
+      </div>
+      {pin && confirmPin && pin !== confirmPin && (
+        <p className="mt-2 text-xs text-destructive">Los PIN no coinciden.</p>
+      )}
+      <button
+        type="button"
+        onClick={() => saveMut.mutate(pin)}
+        disabled={!valid || saveMut.isPending}
+        className="mt-4 inline-flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground px-4 py-2 text-sm font-medium disabled:opacity-50"
+      >
+        <Save className="size-4" />
+        {saveMut.isPending ? "Guardando…" : "Cambiar PIN"}
+      </button>
+    </Card>
   );
 }
 

@@ -12,6 +12,8 @@ import {
   Phone,
   XCircle,
   CalendarClock,
+  KeyRound,
+  FileText,
 } from "lucide-react";
 import {
   cancelReservationByToken,
@@ -169,7 +171,32 @@ function ManageReservation() {
             <Info icon={<Clock className="size-4" />} label="Hora" value={r.slot_time.slice(0, 5)} />
             <Info icon={<Mail className="size-4" />} label="Email" value={r.patient_email} />
             <Info icon={<Phone className="size-4" />} label="Teléfono" value={r.patient_phone || "—"} />
+            {r.order_number ? (
+              <Info
+                icon={<KeyRound className="size-4" />}
+                label="N° de orden (código de acceso)"
+                value={String(r.order_number)}
+              />
+            ) : null}
           </div>
+
+          {r.order_number ? (
+            <div className="rounded-xl border border-mint bg-mint/20 p-4 text-sm">
+              <p className="font-medium text-foreground">
+                Tus informes e imágenes están disponibles en "Mis informes".
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Ingresá con tu teléfono y tu N° de orden: {r.order_number}.
+              </p>
+              <Link
+                to="/"
+                search={{ portal: 1 }}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-xs font-semibold shadow-soft hover:brightness-105 transition"
+              >
+                <FileText className="size-3.5" /> Ver mis informes
+              </Link>
+            </div>
+          ) : null}
 
           {r.study?.preparation && (
             <div className="rounded-md bg-muted/60 px-3 py-2 text-sm">

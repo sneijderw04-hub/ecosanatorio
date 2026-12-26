@@ -1,9 +1,33 @@
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { FileText, Printer, Save, Search, RotateCcw, Info, ImagePlus, X } from "lucide-react";
-import { adminSaveReport, adminSearchPatients } from "@/lib/booking.functions";
+import {
+  Download,
+  FileText,
+  Info,
+  ImagePlus,
+  RotateCcw,
+  Save,
+  Search,
+  Send,
+  X,
+} from "lucide-react";
+import {
+  adminPublishReport,
+  adminSaveReport,
+  adminSearchPatients,
+} from "@/lib/booking.functions";
+import { compressReportLogo, compressReportShot } from "@/lib/report-image";
+import {
+  downloadReportPdf,
+  generateReportPdf,
+  reportReadyWhatsAppUrl,
+} from "@/lib/report-pdf";
+import {
+  REPORT_SNAPSHOT_VERSION,
+  type ReportSnapshot,
+} from "@/lib/report-snapshot";
 import {
   REPORT_TEMPLATES,
   ageFromBirthDate,
@@ -18,18 +42,17 @@ const todayIso = () => {
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
 };
 
-const formatDate = (iso: string) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
-  const [y, m, d] = iso.split("-");
-  return `${d}/${m}/${y}`;
-};
-
-const esc = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-export function ReportBuilder() {
+export function ReportBuilder({
+  prefill,
+  onPrefillUsed,
+}: {
+  prefill?: { name: string; phone: string; email?: string } | null;
+  onPrefillUsed?: () => void;
+} = {}) {
+  const qc = useQueryClient();
   const searchFn = useServerFn(adminSearchPatients);
   const saveFn = useServerFn(adminSaveReport);
+  const publishFn = useServerFn(adminPublishReport);
 
   const [templateId, setTemplateId] = useState(REPORT_TEMPLATES[0].id);
   const template = useMemo(() => templateById(templateId), [templateId]);
@@ -44,9 +67,12 @@ export function ReportBuilder() {
   const [age, setAge] = useState("");
   const [sex, setSex] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [insurance, setInsurance] = useState("");
   const [doctor, setDoctor] = useState("");
   const [studyDate, setStudyDate] = useState(todayIso());
+
+  const [downloading, setDownloading] = useState(false);
 
   const [term, setTerm] = useState("");
   const [query, setQuery] = useState("");
@@ -99,6 +125,15 @@ export function ReportBuilder() {
     }
   }, [orgName, orgSubtitle, logo, closing, signDoctor, signLicense, signArea]);
 
+  useEffect(() => {
+    if (!prefill) return;
+    if (prefill.name) setName(prefill.name);
+    if (prefill.phone) setPhone(prefill.phone);
+    if (prefill.email) setEmail(prefill.email);
+    toast.success("Paciente cargado desde la ficha. Completá el informe.");
+    onPrefillUsed?.();
+  }, [prefill, onPrefillUsed]);
+
   const readImage = (file: File | undefined, apply: (src: string) => void) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
@@ -135,115 +170,85 @@ export function ReportBuilder() {
 
   const reportText = buildReportText(template, values);
 
-  const print = () => {
+  const buildSnapshot = async (): Promise<ReportSnapshot> => {
     const sections = buildSections(template, values);
-    const rows: string = ([
-      ["Paciente", name || "—"],
-      ["DNI", dni || "—"],
-      ["Fecha de nacimiento", birth ? formatDate(birth) : "—"],
-      ["Edad", age ? `${age} años` : "—"],
-      ["Sexo", sex || "—"],
-      ["Obra social", insurance || "—"],
-      ["Médico solicitante", doctor || "—"],
-      ["Fecha del estudio", formatDate(studyDate)],
-    ] as [string, string][])
-      .map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`)
-      .join("");
+    const [compressedLogo, compressedShots] = await Promise.all([
+      logo ? compressReportLogo(logo) : Promise.resolve(""),
+      Promise.all(
+        shots
+          .filter((s) => s.src)
+          .map(async (s) => ({
+            src: await compressReportShot(s.src),
+            caption: (s.caption ?? "").trim(),
+          })),
+      ),
+    ]);
+    return {
+      version: REPORT_SNAPSHOT_VERSION,
+      generated_at: new Date().toISOString(),
+      patient: {
+        name: name.trim(),
+        dni: dni.trim(),
+        birth: birth.trim(),
+        age: age.trim(),
+        sex: sex.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        insurance: insurance.trim(),
+        doctor: doctor.trim(),
+        study_date: studyDate,
+      },
+      template_id: template.id,
+      template_name: template.name,
+      values: { ...values },
+      sections,
+      report_text: reportText,
+      letterhead: {
+        org_name: orgName.trim(),
+        org_subtitle: orgSubtitle.trim(),
+        logo: compressedLogo,
+        closing: closing.trim(),
+        sign_doctor: signDoctor.trim(),
+        sign_license: signLicense.trim(),
+        sign_area: signArea.trim(),
+      },
+      shots: compressedShots,
+    };
+  };
 
-    const body = sections
-      .map(
-        (s) =>
-          `<section><h3>${esc(s.title)}</h3><p>${esc(s.lines.join(" "))}</p></section>`,
-      )
-      .join("");
+  const invalidateAfterReport = () => {
+    qc.invalidateQueries({ queryKey: ["admin-patient-history"] });
+    qc.invalidateQueries({ queryKey: ["patient-files"] });
+    qc.invalidateQueries({ queryKey: ["reception-reservations"] });
+  };
 
-
-    const used = shots.filter((s) => s.src);
-    const annexCells = used
-      .map(
-        (s, i) =>
-          `<figure><div class="ph"><img src="${s.src}" alt="" /></div><figcaption>${i + 1}. ${esc(
-            s.caption || "—",
-          )}</figcaption></figure>`,
-      )
-      .join("");
-    const annex = used.length
-      ? `<div class="annex">
-  <header class="annex-head">
-    <h1>Anexo ecográfico</h1>
-    <p>${esc(name || "Paciente")}${dni ? ` — DNI: ${esc(dni)}` : ""}</p>
-    <p>${esc(template.name)} · ${formatDate(studyDate)}</p>
-  </header>
-  <div class="grid">${annexCells}</div>
-  <p class="annex-foot">${esc(orgSubtitle || "")}${orgName ? ` — ${esc(orgName)}` : ""}</p>
-</div>`
-      : "";
-
-    const signLines = [closing, signDoctor, signLicense, signArea]
-      .filter((t) => t && t.trim())
-      .map((t) => esc(t.trim()))
-      .join("<br />");
-
-    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8" />
-<title>Informe ecográfico — ${esc(name || "Paciente")}</title>
-<style>
-  @page { size: A4; margin: 18mm 16mm; }
-  * { box-sizing: border-box; }
-  body { font-family: Georgia, "Times New Roman", serif; color: #14201c; font-size: 12.5px; line-height: 1.55; margin: 0; }
-  header { border-bottom: 2px solid #6fc9b6; padding-bottom: 10px; margin-bottom: 14px; }
-  header .brand { display: flex; align-items: center; gap: 12px; }
-  header .brand img { max-height: 46px; max-width: 200px; object-fit: contain; }
-  header h1 { margin: 0; font-size: 18px; letter-spacing: .3px; }
-  header p { margin: 2px 0 0; font-size: 11.5px; color: #4d6b62; }
-  h2 { font-size: 14px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .6px; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #e4efeb; vertical-align: top; font-size: 12px; }
-  th { width: 34%; font-weight: 600; color: #3c584f; }
-  section { margin-bottom: 11px; page-break-inside: avoid; }
-  section h3 { font-size: 12.5px; margin: 0 0 2px; letter-spacing: .4px; }
-  section p { margin: 0; text-align: justify; }
-  footer { margin-top: 40px; text-align: right; font-size: 12px; }
-  footer .line { display: inline-block; border-top: 1px solid #14201c; padding-top: 4px; min-width: 210px; text-align: center; }
-  .annex { page-break-before: always; }
-  .annex-head { text-align: center; }
-  .annex-head h1 { font-size: 15px; text-transform: uppercase; letter-spacing: .6px; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm 8mm; margin-top: 10mm; }
-  .grid figure { margin: 0; text-align: center; page-break-inside: avoid; }
-  .grid .ph { background: #000; border: 1px solid #14201c; height: 62mm; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  .grid .ph img { max-width: 100%; max-height: 100%; object-fit: contain; }
-  .grid figcaption { margin-top: 3mm; font-size: 11.5px; }
-  .annex-foot { margin-top: 12mm; text-align: center; font-size: 11px; color: #4d6b62; }
-</style></head><body>
-<header>
-  <div class="brand">
-    ${logo ? `<img src="${logo}" alt="" />` : ""}
-    <div>
-      <h1>${esc(orgName || "")}</h1>
-      <p>${esc(orgSubtitle || "")}</p>
-    </div>
-  </div>
-</header>
-<h2>${esc(template.name)}</h2>
-<table>${rows}</table>
-${body}
-<footer><div class="line">${signLines}</div></footer>
-${annex}
-<script>window.onload = function () { window.print(); };</script>
-</body></html>`;
-
-    const w = window.open("", "_blank");
-    if (!w) {
-      toast.error("El navegador bloqueó la ventana de impresión. Permití las ventanas emergentes.");
+  const handleDownloadPdf = async () => {
+    if (!name.trim()) {
+      toast.error("Completá al menos el nombre del paciente para generar el PDF.");
       return;
     }
-    w.document.open();
-    w.document.write(html);
-    w.document.close();
+    setDownloading(true);
+    try {
+      const snapshot = await buildSnapshot();
+      const res = await downloadReportPdf(snapshot);
+      toast.success("PDF descargado.", { description: res.fileName });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo generar el PDF.");
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const saveM = useMutation({
-    mutationFn: () =>
-      saveFn({
+    mutationFn: async () => {
+      const digits = phone.replace(/\D/g, "");
+      if (digits.length < 3) {
+        throw new Error(
+          "Se necesita el teléfono del paciente para guardar el informe en su historial.",
+        );
+      }
+      const snapshot = await buildSnapshot();
+      return saveFn({
         data: {
           patient_phone: phone,
           patient_name: name,
@@ -251,9 +256,72 @@ ${annex}
           study_date: studyDate,
           diagnosis: "",
           report_text: reportText,
+          report_data: snapshot,
         },
-      }),
-    onSuccess: () => toast.success("Informe guardado en el historial del paciente."),
+      });
+    },
+    onSuccess: () => {
+      toast.success("Informe guardado en el historial del paciente.", {
+        description: "Podés volver a descargar el PDF desde la ficha del paciente.",
+      });
+      invalidateAfterReport();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const publishM = useMutation({
+    mutationFn: async () => {
+      const digits = phone.replace(/\D/g, "");
+      if (digits.length < 6) {
+        throw new Error(
+          "Para publicar en Mis informes necesitás el teléfono completo del paciente (con código de área).",
+        );
+      }
+      const snapshot = await buildSnapshot();
+      const pdf = await generateReportPdf(snapshot);
+      const res = await publishFn({
+        data: {
+          patient_phone: phone,
+          patient_name: name,
+          patient_email: email,
+          study_name: template.name,
+          study_date: studyDate,
+          diagnosis: "",
+          report_text: reportText,
+          report_data: snapshot,
+          file_name: pdf.fileName,
+          data_base64: pdf.base64,
+        },
+      });
+      return {
+        ...res,
+        patientName: snapshot.patient.name,
+        patientPhone: snapshot.patient.phone,
+        studyName: snapshot.template_name,
+      };
+    },
+    onSuccess: (res) => {
+      const waUrl = res.patientPhone.replace(/\D/g, "").length >= 6
+        ? reportReadyWhatsAppUrl({
+            phone: res.patientPhone,
+            name: res.patientName,
+            studyName: res.studyName,
+            orderNumber: res.order_number,
+          })
+        : null;
+      toast.success("Informe guardado y publicado en Mis informes.", {
+        description: `Código de acceso del paciente: N° ${res.order_number}.${
+          res.email_sent ? " También enviamos el aviso por email." : ""
+        }`,
+        action: waUrl
+          ? {
+              label: "Avisar por WhatsApp",
+              onClick: () => window.open(waUrl, "_blank", "noopener,noreferrer"),
+            }
+          : undefined,
+      });
+      invalidateAfterReport();
+    },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -322,6 +390,7 @@ ${annex}
                       onClick={() => {
                         setName(p.name);
                         setPhone(p.phone);
+                        setEmail(p.email ?? "");
                         toast.success("Datos del paciente cargados.");
                       }}
                       className="shrink-0 rounded-full border border-border px-3 py-1.5 text-xs hover:bg-white"
@@ -342,8 +411,17 @@ ${annex}
           <Field label="DNI">
             <input value={dni} onChange={(e) => setDni(e.target.value)} className={inputCls} />
           </Field>
-          <Field label="Teléfono (para guardar en el historial)">
+          <Field label="Teléfono (para guardar/publicar en el portal)">
             <input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} />
+          </Field>
+          <Field label="Email (opcional, para avisar que el informe está listo)">
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="paciente@email.com"
+              className={inputCls}
+            />
           </Field>
           <Field label="Fecha de nacimiento">
             <input
@@ -578,18 +656,28 @@ ${annex}
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={print}
-            className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-sm"
+            onClick={handleDownloadPdf}
+            disabled={downloading || saveM.isPending || publishM.isPending}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-white px-4 py-2 text-sm hover:bg-muted disabled:opacity-60"
           >
-            <Printer className="size-4" /> Imprimir / PDF
+            <Download className="size-4" /> {downloading ? "Generando PDF…" : "Descargar PDF"}
           </button>
           <button
             type="button"
             onClick={() => saveM.mutate()}
-            disabled={saveM.isPending}
+            disabled={saveM.isPending || publishM.isPending || downloading}
             className="inline-flex items-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm hover:bg-muted disabled:opacity-60"
           >
             <Save className="size-4" /> {saveM.isPending ? "Guardando…" : "Guardar en historial"}
+          </button>
+          <button
+            type="button"
+            onClick={() => publishM.mutate()}
+            disabled={publishM.isPending || saveM.isPending || downloading}
+            className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-sm shadow-soft hover:brightness-105 disabled:opacity-60"
+          >
+            <Send className="size-4" />{" "}
+            {publishM.isPending ? "Publicando…" : "Guardar y publicar en Mis informes"}
           </button>
           <button
             type="button"
@@ -599,6 +687,13 @@ ${annex}
             <RotateCcw className="size-4" /> Restablecer preset
           </button>
         </div>
+        <p className="mt-3 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">Descargar PDF</span> genera un archivo PDF
+          real. <span className="font-medium text-foreground">Guardar en historial</span> guarda la
+          copia completa para poder descargarla después desde la ficha del paciente.{" "}
+          <span className="font-medium text-foreground">Guardar y publicar</span> además sube el PDF
+          a "Mis informes" y te avisa el N° de orden del paciente.
+        </p>
         <details className="mt-4">
           <summary className="cursor-pointer text-sm text-muted-foreground">Vista previa del texto</summary>
           <pre className="mt-3 whitespace-pre-wrap rounded-2xl bg-muted/60 p-4 text-[12.5px] leading-relaxed">

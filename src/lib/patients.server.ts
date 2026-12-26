@@ -189,6 +189,7 @@ function resolveMime(mimeRaw: string, fileName: string): string {
 export async function uploadPatientFile(opts: {
   phone: string;
   patientName?: string | null;
+  patientEmail?: string | null;
   title?: string | null;
   description?: string | null;
   fileName: string;
@@ -221,7 +222,11 @@ export async function uploadPatientFile(opts: {
     throw new Error("El archivo supera el máximo de 10 MB.");
   }
 
-  const patient = await ensurePatient({ phone, name: opts.patientName ?? "", email: "" });
+  const patient = await ensurePatient({
+    phone,
+    name: opts.patientName ?? "",
+    email: opts.patientEmail ?? "",
+  });
 
   const storagePath = `${patient.id}/${crypto.randomUUID()}.${meta.ext}`;
   const { error: uploadErr } = await supabaseAdmin.storage
@@ -237,26 +242,35 @@ export async function uploadPatientFile(opts: {
     throw new Error(`No se pudo subir el archivo: ${uploadErr.message}`);
   }
 
-  const { error: insertErr } = await supabaseAdmin.from("patient_files").insert({
-    patient_id: patient.id,
-    kind,
-    title: (opts.title ?? "").trim().slice(0, 200),
-    description: (opts.description ?? "").trim().slice(0, 500),
-    file_name: fileName || `archivo.${meta.ext}`,
-    storage_path: storagePath,
-    mime_type: resolvedMime,
-    size_bytes: bytes.byteLength,
-  });
-  if (insertErr) {
+  const { data: insertedFile, error: insertErr } = await supabaseAdmin
+    .from("patient_files")
+    .insert({
+      patient_id: patient.id,
+      kind,
+      title: (opts.title ?? "").trim().slice(0, 200),
+      description: (opts.description ?? "").trim().slice(0, 500),
+      file_name: fileName || `archivo.${meta.ext}`,
+      storage_path: storagePath,
+      mime_type: resolvedMime,
+      size_bytes: bytes.byteLength,
+    })
+    .select("id")
+    .single();
+  if (insertErr || !insertedFile) {
     // Roll back the storage object if the DB row could not be created.
     await supabaseAdmin.storage.from(PATIENT_FILES_BUCKET).remove([storagePath]);
-    if (isMissingPortalSchema(insertErr)) {
+    if (insertErr && isMissingPortalSchema(insertErr)) {
       throw new Error("Falta aplicar la migración del portal de pacientes en Supabase.");
     }
-    throw new Error(insertErr.message);
+    throw new Error(insertErr?.message ?? "No se pudo registrar el archivo.");
   }
 
-  return { ok: true as const, order_number: patient.order_number, patient_id: patient.id };
+  return {
+    ok: true as const,
+    file_id: insertedFile.id,
+    order_number: patient.order_number,
+    patient_id: patient.id,
+  };
 }
 
 export async function deletePatientFileById(id: string) {

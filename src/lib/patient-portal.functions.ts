@@ -1,8 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertAdmin } from "@/lib/booking.server";
+import {
+  assertReceptionPin,
+  getReceptionPinSetting,
+  setReceptionPinSetting,
+} from "@/lib/reception.server";
 import {
   deletePatientFileById,
   findPatientByPhone,
@@ -12,19 +18,50 @@ import {
   uploadPatientFile,
 } from "@/lib/patients.server";
 
-const RECEPTION_PIN_FALLBACK = "2000";
+// Rate limit básico en memoria para el login del portal (por teléfono + IP).
+// En serverless cada instancia tiene su propio contador, pero frena la fuerza bruta.
+type LoginAttempt = { failures: number; resetAt: number; blockedUntil: number };
+const loginAttempts = new Map<string, LoginAttempt>();
+const LOGIN_MAX_FAILURES = 6;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_BLOCK_MS = 15 * 60 * 1000;
 
-async function assertReceptionPin(pin: string) {
-  const { data, error } = await supabaseAdmin
-    .from("app_settings")
-    .select("value")
-    .eq("key", "reception_pin")
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  const expected = (data?.value ?? "").trim() || RECEPTION_PIN_FALLBACK;
-  if (!pin || pin.trim() !== expected) {
-    throw new Error("PIN de recepción incorrecto.");
+function loginClientKey(phone: string): string {
+  try {
+    const request = getRequest();
+    const headers = request?.headers;
+    const ip =
+      headers?.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      headers?.get("cf-connecting-ip") ||
+      headers?.get("x-real-ip") ||
+      "local";
+    return `${phone}|${ip}`;
+  } catch {
+    return `${phone}|local`;
   }
+}
+
+function checkLoginBlocked(key: string): void {
+  const state = loginAttempts.get(key);
+  if (!state) return;
+  const now = Date.now();
+  if (state.blockedUntil > now) {
+    const minutes = Math.ceil((state.blockedUntil - now) / 60000);
+    throw new Error(`Demasiados intentos fallidos. Esperá ${minutes} minuto(s) e intentá de nuevo.`);
+  }
+  if (state.resetAt <= now) loginAttempts.delete(key);
+}
+
+function recordLoginFailure(key: string): void {
+  const now = Date.now();
+  const prev = loginAttempts.get(key) ?? { failures: 0, resetAt: now + LOGIN_WINDOW_MS, blockedUntil: 0 };
+  prev.failures += 1;
+  if (prev.failures >= LOGIN_MAX_FAILURES) {
+    prev.blockedUntil = now + LOGIN_BLOCK_MS;
+    prev.failures = 0;
+    prev.resetAt = now + LOGIN_WINDOW_MS;
+  }
+  loginAttempts.set(key, prev);
 }
 
 async function getPortalInfoForStaff(rawPhone: string) {
@@ -72,6 +109,9 @@ export const patientPortalLogin = createServerFn({ method: "POST" })
       throw new Error("Teléfono o código de acceso inválidos.");
     }
 
+    const attemptKey = loginClientKey(phone);
+    checkLoginBlocked(attemptKey);
+
     const { data: patient, error } = await supabaseAdmin
       .from("patients")
       .select("id, phone, name, email, order_number")
@@ -84,10 +124,12 @@ export const patientPortalLogin = createServerFn({ method: "POST" })
       throw new Error(error.message);
     }
     if (!patient || patient.order_number !== code) {
+      recordLoginFailure(attemptKey);
       throw new Error(
         "Teléfono o código de acceso incorrectos. Revisá los datos e intentá de nuevo.",
       );
     }
+    loginAttempts.delete(attemptKey);
 
     const { data: resRows, error: resErr } = await supabaseAdmin
       .from("reservations")
@@ -141,6 +183,7 @@ export const adminGetPatientPortalInfo = createServerFn({ method: "POST" })
 const uploadFileSchema = z.object({
   phone: z.string().trim().min(3).max(40),
   patient_name: z.string().trim().max(120).default(""),
+  patient_email: z.string().trim().max(200).default(""),
   title: z.string().trim().max(200).default(""),
   description: z.string().trim().max(500).default(""),
   file_name: z.string().trim().min(1).max(240),
@@ -156,6 +199,7 @@ export const adminUploadPatientFile = createServerFn({ method: "POST" })
     return uploadPatientFile({
       phone: data.phone,
       patientName: data.patient_name,
+      patientEmail: data.patient_email,
       title: data.title,
       description: data.description,
       fileName: data.file_name,
@@ -172,7 +216,32 @@ export const adminDeletePatientFile = createServerFn({ method: "POST" })
     return deletePatientFileById(data.id);
   });
 
-// ---------- RECEPCIÓN (PIN) ----------
+export const adminGetReceptionPin = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.userId);
+    return { pin: await getReceptionPinSetting() };
+  });
+
+export const adminSetReceptionPin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        pin: z
+          .string()
+          .trim()
+          .regex(/^\d{4,8}$/, "El PIN debe tener entre 4 y 8 dígitos."),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    await setReceptionPinSetting(data.pin);
+    return { ok: true };
+  });
+
+// ---------- RECEPCIÓN (PIN, solo lectura de archivos) ----------
 
 export const receptionGetPatientPortalInfo = createServerFn({ method: "POST" })
   .inputValidator((input) =>
@@ -186,35 +255,4 @@ export const receptionGetPatientPortalInfo = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await assertReceptionPin(data.pin);
     return getPortalInfoForStaff(data.phone);
-  });
-
-export const receptionUploadPatientFile = createServerFn({ method: "POST" })
-  .inputValidator((input) =>
-    uploadFileSchema.extend({ pin: z.string().trim().min(1).max(20) }).parse(input),
-  )
-  .handler(async ({ data }) => {
-    await assertReceptionPin(data.pin);
-    return uploadPatientFile({
-      phone: data.phone,
-      patientName: data.patient_name,
-      title: data.title,
-      description: data.description,
-      fileName: data.file_name,
-      mimeType: data.mime_type,
-      dataBase64: data.data_base64,
-    });
-  });
-
-export const receptionDeletePatientFile = createServerFn({ method: "POST" })
-  .inputValidator((input) =>
-    z
-      .object({
-        id: z.string().uuid(),
-        pin: z.string().trim().min(1).max(20),
-      })
-      .parse(input),
-  )
-  .handler(async ({ data }) => {
-    await assertReceptionPin(data.pin);
-    return deletePatientFileById(data.id);
   });

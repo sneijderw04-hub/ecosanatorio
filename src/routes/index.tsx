@@ -35,6 +35,9 @@ import { PatientPortal } from "@/components/PatientPortal";
 import { PatientFilesPanel } from "@/components/PatientFilesPanel";
 
 export const Route = createFileRoute("/")({
+  validateSearch: (search: Record<string, unknown>): { portal?: number } => ({
+    portal: Number(search.portal) === 1 ? 1 : undefined,
+  }),
   component: Index,
   head: () => ({
     meta: [
@@ -206,6 +209,7 @@ function MonthCalendar({
 }
 
 function Index() {
+  const search = Route.useSearch();
   const qc = useQueryClient();
   const getConfigFn = useServerFn(getPublicConfig);
   const getSlotsFn = useServerFn(getDaySlots);
@@ -213,20 +217,26 @@ function Index() {
   const findPatientFn = useServerFn(findPatientByPhone);
   const verifyPinFn = useServerFn(verifyReceptionPin);
 
-  const [profile, setProfile] = useState<"patient" | "admin" | null>(null);
+  const openPortal = search.portal === 1;
+  const [profile, setProfile] = useState<"patient" | "admin" | null>(
+    openPortal ? "patient" : null,
+  );
   const [adminTab, setAdminTab] = useState<"form" | "reception">("form");
-  const [patientTab, setPatientTab] = useState<"turno" | "informes">("turno");
+  const [patientTab, setPatientTab] = useState<"turno" | "informes">(
+    openPortal ? "informes" : "turno",
+  );
+  const [receptionPin, setReceptionPin] = useState("");
   const getReceptionFn = useServerFn(listReceptionReservations);
   const receptionQ = useQuery({
-    queryKey: ["reception-reservations"],
-    queryFn: () => getReceptionFn(),
-    enabled: profile === "admin" && adminTab === "reception",
+    queryKey: ["reception-reservations", receptionPin],
+    queryFn: () => getReceptionFn({ data: { pin: receptionPin } }),
+    enabled: profile === "admin" && adminTab === "reception" && !!receptionPin,
     refetchInterval: profile === "admin" && adminTab === "reception" ? 15000 : false,
   });
   const setStatusFn = useServerFn(receptionSetStatus);
   const setStatusMut = useMutation({
     mutationFn: (vars: { id: string; status: "present" | "cancelled" }) =>
-      setStatusFn({ data: vars }),
+      setStatusFn({ data: { ...vars, pin: receptionPin } }),
     onSuccess: () => receptionQ.refetch(),
     onError: (e: unknown) =>
       toast.error(e instanceof Error ? e.message : "No se pudo actualizar el estado."),
@@ -235,7 +245,6 @@ function Index() {
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState(false);
   const [checkingPin, setCheckingPin] = useState(false);
-  const [receptionPin, setReceptionPin] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -618,7 +627,11 @@ function Index() {
       )}
 
       {profile === "patient" && patientTab === "informes" && (
-        <PatientPortal onGoToBooking={() => setPatientTab("turno")} />
+        <PatientPortal
+          onGoToBooking={() => setPatientTab("turno")}
+          initialPhone={phone}
+          initialCode={confirmedData?.orderNumber ? String(confirmedData.orderNumber) : ""}
+        />
       )}
 
       {(profile !== "admin" || adminTab === "form") &&
@@ -957,6 +970,15 @@ function Index() {
                   sección <span className="font-medium text-foreground">"Mis informes"</span>,
                   ingresando con tu teléfono y este número.
                 </p>
+                {profile !== "admin" && (
+                  <button
+                    type="button"
+                    onClick={() => setPatientTab("informes")}
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-xs font-semibold shadow-soft hover:brightness-105 transition"
+                  >
+                    <FileText className="size-3.5" /> Ver mis informes
+                  </button>
+                )}
               </div>
             ) : null}
 
@@ -1093,8 +1115,9 @@ function ReceptionList({
             </h2>
             <p className="text-sm text-muted-foreground">
               Quién está presente, quién no llegó y quién canceló. Desde{" "}
-              <span className="font-medium text-foreground">Archivos</span> podés subir informes
-              en PDF o imágenes para que el paciente los vea en "Mis informes".
+              <span className="font-medium text-foreground">Archivos</span> podés consultar y
+              descargar los informes en PDF o imágenes que el paciente ve en "Mis informes" (modo
+              solo lectura).
             </p>
           </div>
           <button

@@ -4,7 +4,15 @@ import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertAdmin, generateSlots } from "@/lib/booking.server";
-import { ensurePatient, normalizePhoneDigits } from "@/lib/patients.server";
+import { assertReceptionPin } from "@/lib/reception.server";
+import {
+  deletePatientFileById,
+  ensurePatient,
+  isMissingPortalSchema,
+  normalizePhoneDigits,
+  uploadPatientFile,
+} from "@/lib/patients.server";
+import type { Json } from "@/integrations/supabase/types";
 
 function getBaseUrl(): string {
   const origin = getRequestHeader("origin");
@@ -377,13 +385,17 @@ export const findPatientByPhone = createServerFn({ method: "POST" })
 
 // ---------- ADMIN/RECEPTION: simple list for front-desk view ----------
 
-export const listReceptionReservations = createServerFn({ method: "GET" }).handler(
-  async () => {
+export const listReceptionReservations = createServerFn({ method: "POST" })
+  .inputValidator((input) =>
+    z.object({ pin: z.string().trim().min(1).max(20) }).parse(input),
+  )
+  .handler(async ({ data: input }) => {
+    await assertReceptionPin(input.pin);
     const today = new Date();
     const from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
     const fromStr = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, "0")}-${String(from.getDate()).padStart(2, "0")}`;
 
-    const { data, error } = await supabaseAdmin
+    const { data: rows, error } = await supabaseAdmin
       .from("reservations")
       .select(
         "id, patient_name, patient_phone, date, slot_time, status, intake_at, attended_at, study:study_types(name)",
@@ -405,7 +417,7 @@ export const listReceptionReservations = createServerFn({ method: "GET" }).handl
     }
 
     return {
-      reservations: (data ?? []).map((r) => {
+      reservations: (rows ?? []).map((r) => {
         const phone = (r.patient_phone ?? "").trim();
         const digits = normalizePhoneDigits(phone);
         return {
@@ -422,8 +434,7 @@ export const listReceptionReservations = createServerFn({ method: "GET" }).handl
         };
       }),
     };
-  },
-);
+  });
 
 // Reception (PIN-based admin) quick status update. Uses supabaseAdmin so it
 // stays in sync with the main admin panel (same reservations table).
@@ -435,10 +446,12 @@ export const receptionSetStatus = createServerFn({ method: "POST" })
       .object({
         id: z.string().uuid(),
         status: z.enum(["present", "cancelled", "active"]),
+        pin: z.string().trim().min(1).max(20),
       })
       .parse(input),
   )
   .handler(async ({ data }) => {
+    await assertReceptionPin(data.pin);
     const { error } = await supabaseAdmin
       .from("reservations")
       .update({ status: data.status })
@@ -734,7 +747,19 @@ export const getReservationByToken = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!row) throw new Error("Turno no encontrado.");
-    return { reservation: row };
+
+    const phoneDigits = normalizePhone(row.patient_phone ?? "");
+    let order_number: number | null = null;
+    if (phoneDigits.length >= 6) {
+      const { data: portalPatient } = await supabaseAdmin
+        .from("patients")
+        .select("order_number")
+        .eq("phone", phoneDigits)
+        .maybeSingle();
+      order_number = portalPatient?.order_number ?? null;
+    }
+
+    return { reservation: { ...row, order_number } };
   });
 
 export const cancelReservationByToken = createServerFn({ method: "POST" })
@@ -912,7 +937,9 @@ export const adminListPatientHistory = createServerFn({ method: "POST" })
     const [historyRes, attentionRes] = await Promise.all([
       supabaseAdmin
         .from("patient_history")
-        .select("id, study_name, study_date, diagnosis, observations, created_at")
+        .select(
+          "id, patient_phone, patient_name, study_name, study_date, diagnosis, observations, report_data, report_file_id, created_at",
+        )
         .eq("patient_phone", digits)
         .order("study_date", { ascending: false })
         .order("created_at", { ascending: false }),
@@ -924,11 +951,37 @@ export const adminListPatientHistory = createServerFn({ method: "POST" })
         .order("attended_at", { ascending: false })
         .limit(1),
     ]);
-    if (historyRes.error) throw new Error(historyRes.error.message);
+    type HistoryRow = {
+      id: string;
+      patient_phone: string;
+      patient_name: string;
+      study_name: string;
+      study_date: string;
+      diagnosis: string;
+      observations: string;
+      report_data?: Json | null;
+      report_file_id?: string | null;
+      created_at: string;
+    };
+    let historyRows: HistoryRow[] = (historyRes.data ?? []) as HistoryRow[];
+    if (historyRes.error) {
+      if (!isMissingPortalSchema(historyRes.error)) throw new Error(historyRes.error.message);
+      // Antes de aplicar la migración de informes: mostrar el historial sin snapshot/PDF.
+      const legacyRes = await supabaseAdmin
+        .from("patient_history")
+        .select(
+          "id, patient_phone, patient_name, study_name, study_date, diagnosis, observations, created_at",
+        )
+        .eq("patient_phone", digits)
+        .order("study_date", { ascending: false })
+        .order("created_at", { ascending: false });
+      if (legacyRes.error) throw new Error(legacyRes.error.message);
+      historyRows = (legacyRes.data ?? []) as HistoryRow[];
+    }
 
     const lastAtt = (attentionRes.data ?? [])[0];
     return {
-      entries: historyRes.data ?? [],
+      entries: historyRows,
       lastAttention: lastAtt
         ? {
             date: lastAtt.date,
@@ -995,6 +1048,7 @@ export const adminDeletePatientHistory = createServerFn({ method: "POST" })
 // ---------- ADMIN: Informes ecográficos ----------
 
 // Guarda un informe generado en el historial del paciente.
+// report_data guarda la "foto" completa para poder regenerar/descargar el PDF después.
 export const adminSaveReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) =>
@@ -1006,6 +1060,7 @@ export const adminSaveReport = createServerFn({ method: "POST" })
         study_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         diagnosis: z.string().trim().max(4000).default(""),
         report_text: z.string().trim().min(1).max(20000),
+        report_data: z.unknown().optional(),
       })
       .parse(input),
   )
@@ -1015,15 +1070,250 @@ export const adminSaveReport = createServerFn({ method: "POST" })
     if (digits.length < 3) {
       throw new Error("Se necesita el teléfono del paciente para guardar el informe en su historial.");
     }
-    const { error } = await supabaseAdmin.from("patient_history").insert({
-      patient_phone: digits,
-      patient_name: data.patient_name,
-      study_id: null,
-      study_name: data.study_name,
-      study_date: data.study_date,
-      diagnosis: data.diagnosis,
-      observations: data.report_text,
+    const { data: inserted, error } = await supabaseAdmin
+      .from("patient_history")
+      .insert({
+        patient_phone: digits,
+        patient_name: data.patient_name,
+        study_id: null,
+        study_name: data.study_name,
+        study_date: data.study_date,
+        diagnosis: data.diagnosis,
+        observations: data.report_text,
+        ...(data.report_data !== undefined
+          ? { report_data: data.report_data as Json }
+          : {}),
+      })
+      .select("id")
+      .single();
+    if (error) {
+      if (isMissingPortalSchema(error)) {
+        throw new Error(
+          "Falta aplicar la migración que agrega report_data al historial. Aplicá la migración en Supabase y reintentá.",
+        );
+      }
+      throw new Error(error.message);
+    }
+    return { ok: true, id: inserted?.id ?? null };
+  });
+
+async function sendReportReadyNotice(opts: {
+  email: string;
+  name: string;
+  studyName: string;
+  phone: string;
+  orderNumber: number;
+}): Promise<boolean> {
+  const email = (opts.email ?? "").trim();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return false;
+  try {
+    const { sendGmail } = await import("@/lib/google.server");
+    const baseUrl = getBaseUrl() || "https://ecosanatorio.lovable.app";
+    const body = [
+      `${opts.name ? `Hola ${opts.name},` : "Hola,"}`,
+      "",
+      `Tu informe ecográfico de ${opts.studyName} ya está disponible en "Mis informes".`,
+      "",
+      "Para verlo o descargarlo en PDF:",
+      `1) Entrá a ${baseUrl}/?portal=1`,
+      "2) Ingresá con tu teléfono y tu N° de orden (código de acceso).",
+      `Teléfono: ${opts.phone}`,
+      `N° de orden: ${opts.orderNumber}`,
+      "",
+      "Si no recordás tu código, comunicate con el centro.",
+      "",
+      "Sanatorio Del Rosario — Sala de Ecografía",
+    ].join("\r\n");
+    return await sendGmail({
+      to: email,
+      subject: `Tu informe ecográfico ya está disponible — ${opts.studyName}`,
+      body,
     });
+  } catch (e) {
+    console.error("No se pudo enviar el aviso de informe listo:", e);
+    return false;
+  }
+}
+
+// Publica un informe nuevo: sube el PDF a "Mis informes" y guarda la entrada
+// completa en el historial con el vínculo al archivo publicado.
+export const adminPublishReport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        patient_phone: z.string().trim().max(40).default(""),
+        patient_name: z.string().trim().max(160).default(""),
+        patient_email: z.string().trim().max(200).default(""),
+        study_name: z.string().trim().min(1).max(160),
+        study_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        diagnosis: z.string().trim().max(4000).default(""),
+        report_text: z.string().trim().min(1).max(20000),
+        report_data: z.unknown(),
+        file_name: z.string().trim().min(1).max(240),
+        data_base64: z.string().min(1).max(20_000_000),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const digits = normalizePhone(data.patient_phone);
+    if (digits.length < 6) {
+      throw new Error(
+        "Para publicar en Mis informes necesitás el teléfono completo del paciente (con código de área).",
+      );
+    }
+    if (!data.report_data || typeof data.report_data !== "object") {
+      throw new Error("Faltan los datos del informe para guardar la copia.");
+    }
+
+    let uploaded: Awaited<ReturnType<typeof uploadPatientFile>> | null = null;
+    let saved = false;
+    try {
+      uploaded = await uploadPatientFile({
+        phone: digits,
+        patientName: data.patient_name,
+        patientEmail: data.patient_email,
+        title: `Informe de ${data.study_name}`,
+        description: `Informe ecográfico del ${data.study_date}`,
+        fileName: data.file_name,
+        mimeType: "application/pdf",
+        dataBase64: data.data_base64,
+      });
+      const { data: row, error } = await supabaseAdmin
+        .from("patient_history")
+        .insert({
+          patient_phone: digits,
+          patient_name: data.patient_name,
+          study_id: null,
+          study_name: data.study_name,
+          study_date: data.study_date,
+          diagnosis: data.diagnosis,
+          observations: data.report_text,
+          report_data: data.report_data as Json,
+          report_file_id: uploaded.file_id,
+        })
+        .select("id")
+        .single();
+      if (error) {
+        if (isMissingPortalSchema(error)) {
+          throw new Error(
+            "Falta aplicar la migración que agrega las columnas de informe al historial.",
+          );
+        }
+        throw new Error(error.message);
+      }
+      saved = true;
+      const emailSent = await sendReportReadyNotice({
+        email: data.patient_email,
+        name: data.patient_name,
+        studyName: data.study_name,
+        phone: digits,
+        orderNumber: uploaded.order_number,
+      });
+      return {
+        ok: true,
+        entry_id: row.id,
+        file_id: uploaded.file_id,
+        order_number: uploaded.order_number,
+        email_sent: emailSent,
+      };
+    } catch (e) {
+      if (uploaded && !saved) {
+        try {
+          await deletePatientFileById(uploaded.file_id);
+        } catch (cleanupErr) {
+          console.error("No se pudo limpiar el archivo publicado fallido:", cleanupErr);
+        }
+      }
+      throw e;
+    }
+  });
+
+// Publica en "Mis informes" un informe que ya estaba guardado en el historial
+// (tiene report_data y todavía no tiene PDF asociado).
+export const adminPublishHistoryReport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        file_name: z.string().trim().min(1).max(240),
+        data_base64: z.string().min(1).max(20_000_000),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const { data: row, error } = await supabaseAdmin
+      .from("patient_history")
+      .select(
+        "id, patient_phone, patient_name, study_name, study_date, observations, report_file_id, report_data",
+      )
+      .eq("id", data.id)
+      .maybeSingle();
     if (error) throw new Error(error.message);
-    return { ok: true };
+    if (!row) throw new Error("Entrada del historial no encontrada.");
+    if (row.report_file_id) {
+      throw new Error("Este informe ya está publicado en Mis informes.");
+    }
+    const digits = normalizePhone(row.patient_phone);
+    if (digits.length < 6) {
+      throw new Error(
+        "Para publicar en Mis informes necesitás el teléfono completo del paciente (con código de área).",
+      );
+    }
+
+    let uploaded: Awaited<ReturnType<typeof uploadPatientFile>> | null = null;
+    let saved = false;
+    try {
+      uploaded = await uploadPatientFile({
+        phone: digits,
+        patientName: row.patient_name,
+        title: `Informe de ${row.study_name}`,
+        description: `Informe ecográfico del ${row.study_date}`,
+        fileName: data.file_name,
+        mimeType: "application/pdf",
+        dataBase64: data.data_base64,
+      });
+      const { error: updErr } = await supabaseAdmin
+        .from("patient_history")
+        .update({ report_file_id: uploaded.file_id })
+        .eq("id", row.id);
+      if (updErr) {
+        if (isMissingPortalSchema(updErr)) {
+          throw new Error("Falta aplicar la migración que agrega report_file_id al historial.");
+        }
+        throw new Error(updErr.message);
+      }
+      saved = true;
+
+      const { data: portalPatient } = await supabaseAdmin
+        .from("patients")
+        .select("email")
+        .eq("phone", digits)
+        .maybeSingle();
+      const emailSent = await sendReportReadyNotice({
+        email: portalPatient?.email ?? "",
+        name: row.patient_name,
+        studyName: row.study_name,
+        phone: digits,
+        orderNumber: uploaded.order_number,
+      });
+      return {
+        ok: true,
+        file_id: uploaded.file_id,
+        order_number: uploaded.order_number,
+        email_sent: emailSent,
+      };
+    } catch (e) {
+      if (uploaded && !saved) {
+        try {
+          await deletePatientFileById(uploaded.file_id);
+        } catch (cleanupErr) {
+          console.error("No se pudo limpiar el archivo publicado fallido:", cleanupErr);
+        }
+      }
+      throw e;
+    }
   });

@@ -89,10 +89,18 @@ function statusLabel(status: string) {
   };
 }
 
-export function PatientPortal({ onGoToBooking }: { onGoToBooking?: () => void }) {
+export function PatientPortal({
+  onGoToBooking,
+  initialPhone = "",
+  initialCode = "",
+}: {
+  onGoToBooking?: () => void;
+  initialPhone?: string;
+  initialCode?: string;
+}) {
   const loginFn = useServerFn(patientPortalLogin);
-  const [phone, setPhone] = useState("");
-  const [code, setCode] = useState("");
+  const [phone, setPhone] = useState(initialPhone);
+  const [code, setCode] = useState(initialCode);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<PortalData | null>(null);
@@ -192,8 +200,9 @@ export function PatientPortal({ onGoToBooking }: { onGoToBooking?: () => void })
           <div className="mt-5 flex gap-2 rounded-xl bg-sky/30 p-3 text-xs text-muted-foreground">
             <Info className="size-4 mt-0.5 shrink-0" />
             <p>
-              Tu código de acceso es el <span className="font-medium">N° de orden</span> que te
-              damos al confirmar tu turno. Si no lo recordás, comunicate con nosotros.
+              Tu código de acceso es el <span className="font-medium">N° de orden</span> (entre 1 y
+              1000) que te damos al confirmar tu turno. Si no lo recordás, comunicate con nosotros.
+              Por seguridad, después de varios intentos fallidos el acceso se bloquea unos minutos.
             </p>
           </div>
         </div>
