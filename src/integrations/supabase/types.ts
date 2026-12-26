@@ -55,6 +55,54 @@ export type Database = {
         }
         Relationships: []
       }
+      patient_files: {
+        Row: {
+          description: string
+          file_name: string
+          id: string
+          kind: string
+          mime_type: string
+          patient_id: string
+          size_bytes: number
+          storage_path: string
+          title: string
+          uploaded_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          description?: string
+          file_name?: string
+          id?: string
+          kind?: string
+          mime_type?: string
+          patient_id: string
+          size_bytes?: number
+          storage_path: string
+          title?: string
+          uploaded_at?: string
+        }
+        Update: {
+          description?: string
+          file_name?: string
+          id?: string
+          kind?: string
+          mime_type?: string
+          patient_id?: string
+          size_bytes?: number
+          storage_path?: string
+          title?: string
+          uploaded_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "patient_files_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       patient_history: {
         Row: {
           created_at: string
@@ -102,6 +150,37 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      patients: {
+        Row: {
+          created_at: string
+          email: string
+          id: string
+          name: string
+          order_number: number
+          phone: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          email?: string
+          id?: string
+          name?: string
+          order_number?: number
+          phone: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          id?: string
+          name?: string
+          order_number?: number
+          phone?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       reservations: {
         Row: {
