@@ -111,6 +111,8 @@ export type Database = {
           observations: string
           patient_name: string
           patient_phone: string
+          report_data: Json | null
+          report_file_id: string | null
           study_date: string
           study_id: string | null
           study_name: string
@@ -124,6 +126,8 @@ export type Database = {
           observations?: string
           patient_name?: string
           patient_phone?: string
+          report_data?: Json | null
+          report_file_id?: string | null
           study_date: string
           study_id?: string | null
           study_name?: string
@@ -136,12 +140,21 @@ export type Database = {
           observations?: string
           patient_name?: string
           patient_phone?: string
+          report_data?: Json | null
+          report_file_id?: string | null
           study_date?: string
           study_id?: string | null
           study_name?: string
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "patient_history_report_file_id_fkey"
+            columns: ["report_file_id"]
+            isOneToOne: false
+            referencedRelation: "patient_files"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "patient_history_study_id_fkey"
             columns: ["study_id"]
